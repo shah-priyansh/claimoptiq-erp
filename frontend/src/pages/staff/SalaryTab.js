@@ -60,6 +60,43 @@ const computeBreakdown = (r, otMults = DEFAULT_OT_MULTS) => {
 
 const fmtMult = (n) => `×${Number(n).toFixed(1)}`;
 
+// absentDays from the API counts every docked day, unpaid leave included —
+// split it so an approved unpaid leave isn't shown as a plain absence.
+const LeaveBadges = ({ r }) => {
+  const unpaid = r.unpaidLeaveDays || 0;
+  const paid = r.paidLeaveDays || 0;
+  const absent = Math.max(0, (r.absentDays || 0) - unpaid);
+  const cls = 'inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border';
+  return (
+    <>
+      {absent > 0 && (
+        <span className={`${cls} bg-red-100 border-red-300 text-red-800`} title={`${absent} working day(s) absent without leave — basic docked`}>
+          {absent} Absent
+        </span>
+      )}
+      {unpaid > 0 && (
+        <span className={`${cls} bg-rose-50 border-rose-300 text-rose-700`} title={`${unpaid} approved unpaid leave day(s) — basic docked`}>
+          {unpaid} Unpaid Leave
+        </span>
+      )}
+      {paid > 0 && (
+        <span className={`${cls} bg-emerald-50 border-emerald-300 text-emerald-700`} title={`${paid} approved paid leave / off-swap day(s) — paid`}>
+          {paid} Paid Leave
+        </span>
+      )}
+    </>
+  );
+};
+
+// Final OT = gross OT minus weekday short hours; the amount only drops when
+// the admin opted to deduct short hours for this record.
+const finalOt = (r, bd) => {
+  const gross = (r.dailyOtMinutes || 0) + (r.sundayOtMinutes || 0) + (r.holidayOtMinutes || 0);
+  const short = r.shortMinutes || 0;
+  const deducted = !!r.shortHoursDeducted && short > 0;
+  return { gross, short, net: gross - short, amount: bd.totalOt - (deducted ? bd.shortAmt : 0), deducted };
+};
+
 // Read-only salary breakdown shown inside an expanded row — shared by the
 // admin view and the employee self-view so both see identical detail.
 const SalaryDetailBody = ({ r, otMults, canEdit, onUpdate }) => {
@@ -93,6 +130,7 @@ const SalaryDetailBody = ({ r, otMults, canEdit, onUpdate }) => {
         <div><span className="text-gray-500">OT Total:</span> <span className="font-semibold text-green-600">{formatCurrency(bd.totalOt)}</span></div>
       </div>
 
+      <div className="flex flex-col">
       {/* Overtime detail panel — shows if worked extra/sunday/holiday and at what rate */}
       <div className="bg-white border border-gray-200 rounded-lg p-3">
         <div className="flex items-center justify-between mb-2">
@@ -144,7 +182,7 @@ const SalaryDetailBody = ({ r, otMults, canEdit, onUpdate }) => {
         const shortMin = r.shortMinutes || 0;
         const net = grossOt - shortMin;
         return (
-          <div className="bg-white border border-gray-200 rounded-lg p-3 mt-3">
+          <div className="bg-white border border-gray-200 rounded-lg p-3 mb-3 order-first">
             <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
               <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Hours Summary</p>
               {canToggleShort ? (
@@ -190,7 +228,7 @@ const SalaryDetailBody = ({ r, otMults, canEdit, onUpdate }) => {
                 )}
               </div>
               <div className="rounded-md px-3 py-2 border bg-gray-50 border-gray-300">
-                <div className="text-[11px] font-semibold text-gray-700">Net Balance</div>
+                <div className="text-[11px] font-semibold text-gray-700">Final OT (Net)</div>
                 <div className={`text-sm font-bold mt-0.5 ${net < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtSigned(net)}</div>
                 <div className="text-[10px] text-gray-500 mt-0.5">Gross OT − Short Hours</div>
               </div>
@@ -198,6 +236,7 @@ const SalaryDetailBody = ({ r, otMults, canEdit, onUpdate }) => {
           </div>
         );
       })()}
+      </div>
     </>
   );
 };
@@ -256,6 +295,7 @@ const SalaryRow = ({ r, canEdit, onUpdate, onFinalize, otMults }) => {
   };
 
   const hasAnyOt = r.dailyOtMinutes > 0 || r.sundayOtMinutes > 0 || r.holidayOtMinutes > 0;
+  const fo = finalOt(r, bd);
 
   return (
     <>
@@ -275,14 +315,7 @@ const SalaryRow = ({ r, canEdit, onUpdate, onFinalize, otMults }) => {
             {r.paidDays != null ? r.paidDays : r.presentDays}<span className="text-gray-400">/{r.calendarDays}</span>
           </div>
           <div className="flex flex-wrap gap-1 mt-1">
-            {r.absentDays > 0 && (
-              <span
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-red-100 border-red-300 text-red-800"
-                title={`${r.absentDays} working day(s) absent — basic docked`}
-              >
-                {r.absentDays} Absent
-              </span>
-            )}
+            <LeaveBadges r={r} />
             <span
               className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
                 r.sundayPresentDays > 0
@@ -310,6 +343,15 @@ const SalaryRow = ({ r, canEdit, onUpdate, onFinalize, otMults }) => {
         <td className="py-3 px-4 align-middle text-gray-700 tabular-nums">{formatCurrency(bd.earnedBasic)}</td>
         <td className="py-3 px-4 align-middle text-gray-700 tabular-nums">{formatCurrency(bd.fixedAllow + bd.extraAllow)}</td>
         <td className="py-3 px-4 align-middle">
+          {(hasAnyOt || fo.short > 0) && (
+            <div className="mb-1" title="Final OT = Gross OT − weekday short hours">
+              <span className={`text-sm font-bold tabular-nums ${fo.net < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtSigned(fo.net)}</span>
+              <span className="ml-1 text-[10px] font-semibold text-gray-500 uppercase">Final</span>
+              {fo.short > 0 && (
+                <div className="text-[10px] text-gray-500 tabular-nums">{fmtMin(fo.gross)} OT − {fmtMin(fo.short)} short</div>
+              )}
+            </div>
+          )}
           {hasAnyOt ? (
             <div className="flex flex-wrap gap-1">
               {r.dailyOtMinutes > 0 && (
@@ -332,8 +374,15 @@ const SalaryRow = ({ r, canEdit, onUpdate, onFinalize, otMults }) => {
             <span className="text-[11px] text-gray-400 italic">No OT</span>
           )}
         </td>
-        <td className={`py-3 px-4 align-middle tabular-nums ${hasAnyOt ? 'text-green-700 font-semibold' : 'text-gray-400'}`}>
-          {hasAnyOt ? formatCurrency(bd.totalOt) : '—'}
+        <td className={`py-3 px-4 align-middle tabular-nums ${hasAnyOt || fo.deducted ? 'font-semibold' : 'text-gray-400'} ${fo.amount < 0 ? 'text-red-600' : 'text-green-700'}`}>
+          {hasAnyOt || fo.deducted ? (
+            <>
+              {formatCurrency(fo.amount)}
+              {fo.deducted && (
+                <div className="text-[10px] font-normal text-gray-500">{formatCurrency(bd.totalOt)} − {formatCurrency(bd.shortAmt)} short</div>
+              )}
+            </>
+          ) : '—'}
         </td>
         <td className="py-3 px-4 align-middle">
           <span className="font-bold text-gray-900 tabular-nums">{formatCurrency(r.totalAmount)}</span>
@@ -451,7 +500,7 @@ const AdminSalaryView = ({ canEdit }) => {
   const exportExcel = () => {
     const monthLabel = `${months[selMonth - 1]} ${selYear}`;
     const wb = XLSX.utils.book_new();
-    const headers = ['EMP No', 'Name', 'Basic Salary', 'Calendar Days', 'Sundays', 'Present Days', 'Paid Days', 'Absent Days', 'Earned Basic',
+    const headers = ['EMP No', 'Name', 'Basic Salary', 'Calendar Days', 'Sundays', 'Present Days', 'Paid Days', 'Absent Days', 'Paid Leave', 'Unpaid Leave', 'Earned Basic',
       'Fixed Allow', 'Extra Allow', 'Daily OT Min', 'Sunday OT Min', 'Holiday OT Min', 'OT Amount', 'Total Salary', 'Status'];
 
     const r2 = (v) => Math.round(v * 100) / 100;
@@ -459,7 +508,7 @@ const AdminSalaryView = ({ canEdit }) => {
       const bd = computeBreakdown(r, otMults);
       const paidDays = r.paidDays != null ? r.paidDays : r.presentDays;
       return [r.employee.empNumber, r.employee.name, r2(r.basicSalary), r.calendarDays, sundaysInRecord(r), r.presentDays,
-        paidDays, r.absentDays || 0,
+        paidDays, Math.max(0, (r.absentDays || 0) - (r.unpaidLeaveDays || 0)), r.paidLeaveDays || 0, r.unpaidLeaveDays || 0,
         r2(bd.earnedBasic), r2(bd.fixedAllow), r2(bd.extraAllow), r.dailyOtMinutes, r.sundayOtMinutes, r.holidayOtMinutes,
         r2(bd.totalOt), r2(r.totalAmount), r.isFinalized ? 'Finalized' : 'Draft'];
     });
@@ -478,7 +527,7 @@ const AdminSalaryView = ({ canEdit }) => {
       return acc;
     }, { earnedBasic: 0, fixedAllow: 0, extraAllow: 0, dailyOtMin: 0, sundayOtMin: 0, holidayOtMin: 0, totalOt: 0, totalAmount: 0 });
 
-    const totalsRow = ['', 'TOTAL', '', '', '', '', '', '',
+    const totalsRow = ['', 'TOTAL', '', '', '', '', '', '', '', '',
       Math.round(tot.earnedBasic * 100) / 100,
       Math.round(tot.fixedAllow * 100) / 100,
       Math.round(tot.extraAllow * 100) / 100,
@@ -661,11 +710,7 @@ const MySalaryRow = ({ r, otMults }) => {
             {r.paidDays != null ? r.paidDays : r.presentDays}<span className="text-gray-400">/{r.calendarDays}</span>
           </div>
           <div className="flex flex-wrap gap-1 mt-1">
-            {r.absentDays > 0 && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-red-100 border-red-300 text-red-800" title={`${r.absentDays} working day(s) absent`}>
-                {r.absentDays} Absent
-              </span>
-            )}
+            <LeaveBadges r={r} />
             <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border ${r.sundayPresentDays > 0 ? 'bg-purple-100 border-purple-300 text-purple-800' : 'bg-purple-50 border-purple-200 text-purple-600'}`}>
               {r.sundayPresentDays > 0 ? `${r.sundayPresentDays}/` : ''}{sundaysInRecord(r)} Sun
             </span>
@@ -678,7 +723,7 @@ const MySalaryRow = ({ r, otMults }) => {
         </td>
         <td className="py-3 px-4 text-gray-600">{formatCurrency(bd.earnedBasic)}</td>
         <td className="py-3 px-4 text-gray-600">{formatCurrency(bd.fixedAllow + bd.extraAllow)}</td>
-        <td className="py-3 px-4 text-gray-600">{formatCurrency(bd.totalOt)}</td>
+        <td className="py-3 px-4 text-gray-600">{formatCurrency(finalOt(r, bd).amount)}</td>
         <td className="py-3 px-4 font-bold text-gray-900">{formatCurrency(r.totalAmount)}</td>
       </tr>
       {expanded && (

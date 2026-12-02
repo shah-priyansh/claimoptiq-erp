@@ -25,7 +25,23 @@ const istTodayIso = () => {
 //                                                fully-attended month stays full)
 // Days outside the employment window (before joining / after last day) are
 // neither paid nor absent — the person simply wasn't employed then.
-const computeDayCounts = (employee, attendance, calendarDays, monthStart, holidaySet, todayIso = istTodayIso(), paidLeaveSet = new Set()) => {
+// Split approved staff requests into day sets: paid leave + an off-day swap's
+// covered day are paid; unpaid leave docks like an absence but is reported
+// separately so the list can say "Unpaid Leave" instead of "Absent".
+const classifyRequests = (requests, inWindow = () => true) => {
+  const paidLeaveSet = new Set();
+  const unpaidLeaveSet = new Set();
+  let approvedOtMinutes = 0;
+  for (const r of (requests || [])) {
+    if (r.status !== 'approved' || !inWindow(r.date)) continue;
+    if (r.type === 'leave') (r.leavePaid ? paidLeaveSet : unpaidLeaveSet).add(isoDateUTC(r.date));
+    else if (r.type === 'off_swap') paidLeaveSet.add(isoDateUTC(r.date));
+    else if (r.type === 'ot') approvedOtMinutes += Math.round((Number(r.otHours) || 0) * 60);
+  }
+  return { paidLeaveSet, unpaidLeaveSet, approvedOtMinutes };
+};
+
+const computeDayCounts = (employee, attendance, calendarDays, monthStart, holidaySet, todayIso = istTodayIso(), paidLeaveSet = new Set(), unpaidLeaveSet = new Set()) => {
   const joinMs = employee.joiningDate ? new Date(employee.joiningDate).getTime() : null;
   const lastMs = employee.lastDate ? new Date(employee.lastDate).getTime() : null;
   const inWindow = (d) => {
@@ -44,22 +60,27 @@ const computeDayCounts = (employee, attendance, calendarDays, monthStart, holida
   // Employee's weekly off day (0 = Sunday … 6 = Saturday). Dynamic per employee;
   // defaults to Sunday so existing data behaves exactly as before.
   const weeklyOff = Number.isInteger(employee.weeklyOff) ? employee.weeklyOff : 0;
-  let paidDays = 0, absentDays = 0;
+  // absentDays = every docked working day (includes unpaid leave); the leave
+  // counts break that down for display.
+  let paidDays = 0, absentDays = 0, paidLeaveDays = 0, unpaidLeaveDays = 0;
   for (let d = 1; d <= calendarDays; d++) {
     const dayDate = new Date(Date.UTC(y, mo, d));
     if (!inWindow(dayDate)) continue;
     const iso = isoDateUTC(dayDate);
     const isWeeklyOff = dayDate.getUTCDay() === weeklyOff;
     const isHol = holidaySet.has(iso);
+    if (isWeeklyOff || isHol) { paidDays += 1; continue; }
     // Approved paid leave / an off-day-swap's covered day count as paid too.
-    if (isWeeklyOff || isHol || paidLeaveSet.has(iso)) { paidDays += 1; continue; }
+    if (paidLeaveSet.has(iso)) { paidDays += 1; paidLeaveDays += 1; continue; }
     if (presentSet.has(iso)) { paidDays += 1; continue; }
     // working day with no attendance: only a day that has already passed is a
     // genuine absence; today and future days are assumed paid until they lapse.
-    if (iso < todayIso) absentDays += 1;
-    else paidDays += 1;
+    if (iso < todayIso) {
+      absentDays += 1;
+      if (unpaidLeaveSet.has(iso)) unpaidLeaveDays += 1;
+    } else paidDays += 1;
   }
-  return { paidDays, absentDays, presentDays: presentSet.size };
+  return { paidDays, absentDays, paidLeaveDays, unpaidLeaveDays, presentDays: presentSet.size };
 };
 
 const computeSalary = (
@@ -96,18 +117,8 @@ const computeSalary = (
   // multiplier config and SalaryRecord fields stay unchanged.
   const weeklyOff = Number.isInteger(employee.weeklyOff) ? employee.weeklyOff : 0;
 
-  // Fold in approved staff requests: paid leave + an off-day swap's covered day
-  // become paid days (no absence); approved OT hours add to this month's OT at
-  // the daily multiplier. Unpaid leave needs no handling — a day with no
-  // attendance already docks as an absence.
-  const paidLeaveSet = new Set();
-  let approvedOtMinutes = 0;
-  for (const r of (approvedRequests || [])) {
-    if (r.status !== 'approved' || !inWindow(r.date)) continue;
-    if (r.type === 'leave' && r.leavePaid) paidLeaveSet.add(isoDateUTC(r.date));
-    else if (r.type === 'off_swap') paidLeaveSet.add(isoDateUTC(r.date));
-    else if (r.type === 'ot') approvedOtMinutes += Math.round((Number(r.otHours) || 0) * 60);
-  }
+  // Approved OT request hours add to this month's OT at the daily multiplier.
+  const { paidLeaveSet, unpaidLeaveSet, approvedOtMinutes } = classifyRequests(approvedRequests, inWindow);
 
   const classified = attendance.filter(a => a.outTime && a.status === 'approved' && inWindow(a.date)).map(a => {
     const isSun = new Date(a.date).getUTCDay() === weeklyOff;
@@ -140,7 +151,7 @@ const computeSalary = (
 
   // Basic pay is driven by PAID days, not present days: Sundays and holidays
   // are always paid, and only genuine working-day absences dock the basic.
-  const { paidDays, absentDays } = computeDayCounts(employee, attendance, calendarDays, monthStart, holidaySet, undefined, paidLeaveSet);
+  const { paidDays, absentDays, paidLeaveDays, unpaidLeaveDays } = computeDayCounts(employee, attendance, calendarDays, monthStart, holidaySet, undefined, paidLeaveSet, unpaidLeaveSet);
 
   const basicSalary = employee.basicSalary;
   const perDayBasic = basicSalary / calendarDays;
@@ -165,6 +176,8 @@ const computeSalary = (
     presentDays,
     paidDays,
     absentDays,
+    paidLeaveDays,
+    unpaidLeaveDays,
     dailyOtMinutes,
     sundayOtMinutes,
     holidayOtMinutes,
@@ -292,6 +305,37 @@ exports.computeSalary = async (req, res) => {
   }
 };
 
+// Attach sundayPresentDays / holidayPresentDays / holidayCount / paid & unpaid
+// leave per record by joining attendance + holidays + approved requests.
+const withDayCounts = async (r) => {
+  const m0 = r.month;
+  const y0 = m0.getUTCFullYear(), mo0 = m0.getUTCMonth() + 1;
+  const last = new Date(Date.UTC(y0, mo0, 0)).getUTCDate();
+  const mStart = new Date(`${y0}-${String(mo0).padStart(2, '0')}-01T00:00:00.000Z`);
+  const mEnd = new Date(`${y0}-${String(mo0).padStart(2, '0')}-${String(last).padStart(2, '0')}T23:59:59.999Z`);
+  const [attendance, holidays, requests] = await Promise.all([
+    prisma.attendanceRecord.findMany({
+      where: { employeeId: r.employeeId, date: { gte: mStart, lte: mEnd }, outTime: { not: null }, status: 'approved' },
+    }),
+    prisma.holidayMaster.findMany({
+      where: { date: { gte: mStart, lte: mEnd }, isActive: true },
+    }),
+    prisma.staffRequest.findMany({
+      where: { employeeId: r.employeeId, status: 'approved', date: { gte: mStart, lte: mEnd } },
+    }),
+  ]);
+  const holidaySet = new Set(holidays.map(h => isoDateUTC(h.date)));
+  let sundayPresentDays = 0, holidayPresentDays = 0;
+  for (const a of attendance) {
+    const d = new Date(a.date);
+    if (d.getUTCDay() === 0) sundayPresentDays += 1;
+    else if (holidaySet.has(isoDateUTC(a.date))) holidayPresentDays += 1;
+  }
+  const { paidLeaveSet, unpaidLeaveSet } = classifyRequests(requests);
+  const { paidDays, absentDays, paidLeaveDays, unpaidLeaveDays } = computeDayCounts(r.employee, attendance, r.calendarDays, mStart, holidaySet, undefined, paidLeaveSet, unpaidLeaveSet);
+  return { ...r, sundayPresentDays, holidayPresentDays, holidayCount: holidays.length, paidDays, absentDays, paidLeaveDays, unpaidLeaveDays };
+};
+
 exports.getSalaryRecords = async (req, res) => {
   try {
     const { month, year, employeeId } = req.query;
@@ -307,34 +351,7 @@ exports.getSalaryRecords = async (req, res) => {
       orderBy: [{ month: 'desc' }, { employee: { empNumber: 'asc' } }],
     });
 
-    // Attach sundayPresentDays / holidayPresentDays / holidayCount per record
-    // by joining attendance + holiday list. Cheap enough for a monthly view.
-    const withCounts = await Promise.all(records.map(async (r) => {
-      const m0 = r.month;
-      const y0 = m0.getUTCFullYear(), mo0 = m0.getUTCMonth() + 1;
-      const last = new Date(Date.UTC(y0, mo0, 0)).getUTCDate();
-      const mStart = new Date(`${y0}-${String(mo0).padStart(2, '0')}-01T00:00:00.000Z`);
-      const mEnd = new Date(`${y0}-${String(mo0).padStart(2, '0')}-${String(last).padStart(2, '0')}T23:59:59.999Z`);
-      const [attendance, holidays] = await Promise.all([
-        prisma.attendanceRecord.findMany({
-          where: { employeeId: r.employeeId, date: { gte: mStart, lte: mEnd }, outTime: { not: null }, status: 'approved' },
-        }),
-        prisma.holidayMaster.findMany({
-          where: { date: { gte: mStart, lte: mEnd }, isActive: true },
-        }),
-      ]);
-      const holidaySet = new Set(holidays.map(h => isoDateUTC(h.date)));
-      let sundayPresentDays = 0, holidayPresentDays = 0;
-      for (const a of attendance) {
-        const d = new Date(a.date);
-        if (d.getUTCDay() === 0) sundayPresentDays += 1;
-        else if (holidaySet.has(isoDateUTC(a.date))) holidayPresentDays += 1;
-      }
-      const { paidDays, absentDays } = computeDayCounts(r.employee, attendance, r.calendarDays, mStart, holidaySet);
-      return { ...r, sundayPresentDays, holidayPresentDays, holidayCount: holidays.length, paidDays, absentDays };
-    }));
-
-    res.json(withCounts);
+    res.json(await Promise.all(records.map(withDayCounts)));
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
@@ -350,32 +367,7 @@ exports.getMySalary = async (req, res) => {
       orderBy: { month: 'desc' },
     });
 
-    const withCounts = await Promise.all(records.map(async (r) => {
-      const m0 = r.month;
-      const y0 = m0.getUTCFullYear(), mo0 = m0.getUTCMonth() + 1;
-      const last = new Date(Date.UTC(y0, mo0, 0)).getUTCDate();
-      const mStart = new Date(`${y0}-${String(mo0).padStart(2, '0')}-01T00:00:00.000Z`);
-      const mEnd = new Date(`${y0}-${String(mo0).padStart(2, '0')}-${String(last).padStart(2, '0')}T23:59:59.999Z`);
-      const [attendance, holidays] = await Promise.all([
-        prisma.attendanceRecord.findMany({
-          where: { employeeId: r.employeeId, date: { gte: mStart, lte: mEnd }, outTime: { not: null }, status: 'approved' },
-        }),
-        prisma.holidayMaster.findMany({
-          where: { date: { gte: mStart, lte: mEnd }, isActive: true },
-        }),
-      ]);
-      const holidaySet = new Set(holidays.map(h => isoDateUTC(h.date)));
-      let sundayPresentDays = 0, holidayPresentDays = 0;
-      for (const a of attendance) {
-        const d = new Date(a.date);
-        if (d.getUTCDay() === 0) sundayPresentDays += 1;
-        else if (holidaySet.has(isoDateUTC(a.date))) holidayPresentDays += 1;
-      }
-      const { paidDays, absentDays } = computeDayCounts(r.employee, attendance, r.calendarDays, mStart, holidaySet);
-      return { ...r, sundayPresentDays, holidayPresentDays, holidayCount: holidays.length, paidDays, absentDays };
-    }));
-
-    res.json(withCounts);
+    res.json(await Promise.all(records.map(withDayCounts)));
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
@@ -403,7 +395,7 @@ exports.updateSalaryRecord = async (req, res) => {
       const rLastDay = new Date(Date.UTC(ry, rm, 0)).getUTCDate();
       const rMonthStart = new Date(`${ry}-${String(rm).padStart(2, '0')}-01T00:00:00.000Z`);
       const rMonthEnd = new Date(`${ry}-${String(rm).padStart(2, '0')}-${String(rLastDay).padStart(2, '0')}T23:59:59.999Z`);
-      const [attendance, otMults, holidays] = await Promise.all([
+      const [attendance, otMults, holidays, requests] = await Promise.all([
         prisma.attendanceRecord.findMany({
           where: { employeeId: record.employeeId, date: { gte: rMonthStart, lte: rMonthEnd } },
         }),
@@ -411,11 +403,14 @@ exports.updateSalaryRecord = async (req, res) => {
         prisma.holidayMaster.findMany({
           where: { date: { gte: rMonthStart, lte: rMonthEnd }, isActive: true },
         }),
+        prisma.staffRequest.findMany({
+          where: { employeeId: record.employeeId, status: 'approved', date: { gte: rMonthStart, lte: rMonthEnd } },
+        }),
       ]);
       const holidaySet = new Set(holidays.map(h => isoDateUTC(h.date)));
       const effExtraAllowances = extraAllowances !== undefined ? extraAllowances : record.extraAllowances;
       const effShortHoursDeducted = shortHoursDeducted !== undefined ? shortHoursDeducted : record.shortHoursDeducted;
-      const calc = computeSalary(record.employee, attendance, record.calendarDays, rMonthStart, effExtraAllowances, otMults, holidaySet, effShortHoursDeducted);
+      const calc = computeSalary(record.employee, attendance, record.calendarDays, rMonthStart, effExtraAllowances, otMults, holidaySet, effShortHoursDeducted, requests);
       data.totalAmount = calc.totalAmount;
     }
     if (isFinalized !== undefined) data.isFinalized = isFinalized;
@@ -435,7 +430,7 @@ exports.updateSalaryRecord = async (req, res) => {
       }
       return rec;
     });
-    res.json(updated);
+    res.json(await withDayCounts(updated));
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }

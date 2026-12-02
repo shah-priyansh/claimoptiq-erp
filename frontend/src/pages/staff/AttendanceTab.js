@@ -4,6 +4,7 @@ import {
   getMyAttendanceAPI, getAllAttendanceAPI, addAttendanceAPI, addMyAttendanceAPI, deleteAttendanceRecordAPI,
   getEmployeesAPI, getHolidaysAPI,
   getPendingAttendanceAPI, approveAttendanceAPI, rejectAttendanceAPI,
+  getStaffRequestsAPI, getMyStaffRequestsAPI,
 } from '../../services/api';
 import { useConfirm } from '../../context/ConfirmContext';
 import { toast } from 'react-toastify';
@@ -76,10 +77,20 @@ const OT_BADGE = {
   daily:   { label: 'Daily OT',   cls: 'bg-yellow-100 text-yellow-700' },
 };
 
+const LEAVE_LABEL = {
+  paid:   { label: 'Paid Leave',   text: 'text-emerald-700', bg: 'bg-emerald-50 hover:bg-emerald-100/60' },
+  unpaid: { label: 'Unpaid Leave', text: 'text-rose-700',    bg: 'bg-rose-50 hover:bg-rose-100/60' },
+  swap:   { label: 'Off-Day Swap', text: 'text-emerald-700', bg: 'bg-emerald-50 hover:bg-emerald-100/60' },
+};
+
+const fetchMyRequests = () => getMyStaffRequestsAPI().then(r => r.data);
+
 // ── Monthly attendance grid (admin) ──────────────────────────────────────────
 
-const MonthGrid = ({ employee, month, year, holidays, fetchFn, saveFn, deleteFn }) => {
+const MonthGrid = ({ employee, month, year, holidays, fetchFn, saveFn, deleteFn, requestsFn }) => {
   const [records, setRecords] = useState([]);
+  // date (YYYY-MM-DD) → 'paid' | 'unpaid' | 'swap' from approved staff requests
+  const [leaveByDate, setLeaveByDate] = useState({});
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingIdx, setSavingIdx] = useState({});
@@ -97,6 +108,24 @@ const MonthGrid = ({ employee, month, year, holidays, fetchFn, saveFn, deleteFn 
       .catch(() => toast.error('Failed to load attendance'))
       .finally(() => setLoading(false));
   }, [employee.id, month, year, fetchFn]);
+
+  useEffect(() => {
+    const loader = requestsFn
+      ? requestsFn()
+      : getStaffRequestsAPI({ employeeId: employee.id, status: 'approved' }).then(r => r.data.requests);
+    loader
+      .then(list => {
+        const map = {};
+        (list || []).forEach(r => {
+          if (r.status !== 'approved') return;
+          const ds = String(r.date).slice(0, 10);
+          if (r.type === 'leave') map[ds] = r.leavePaid ? 'paid' : 'unpaid';
+          else if (r.type === 'off_swap') map[ds] = 'swap';
+        });
+        setLeaveByDate(map);
+      })
+      .catch(() => setLeaveByDate({}));
+  }, [employee.id, requestsFn]);
 
   // Rebuild rows whenever records or holidays change (no extra fetch)
   useEffect(() => {
@@ -281,13 +310,17 @@ const MonthGrid = ({ employee, month, year, holidays, fetchFn, saveFn, deleteFn 
               // A past working day (not Sun/holiday) with no clock-in, inside the
               // employment window, is an absence — docks basic and is flagged red.
               const inWindow = (!joinDs || row.ds >= joinDs) && (!lastDs || row.ds <= lastDs);
-              const isAbsent = row.ds < todayStr && inWindow && !row.isSunday && !row.isHoliday && !row.inTime;
+              const noShow = inWindow && !row.isSunday && !row.isHoliday && !row.inTime;
+              const leave = noShow ? LEAVE_LABEL[leaveByDate[row.ds]] : null;
+              const isAbsent = noShow && !leave && row.ds < todayStr;
               const bg = row.isSunday
                 ? 'bg-purple-50 hover:bg-purple-100/60'
                 : row.isHoliday
                 ? 'bg-orange-50 hover:bg-orange-100/60'
                 : isToday
                 ? 'bg-blue-50 hover:bg-blue-100/60'
+                : leave
+                ? leave.bg
                 : isAbsent
                 ? 'bg-red-50 hover:bg-red-100/60'
                 : 'hover:bg-gray-50';
@@ -301,6 +334,7 @@ const MonthGrid = ({ employee, month, year, holidays, fetchFn, saveFn, deleteFn 
                     {isToday && <span className="ml-1.5 text-[10px] bg-blue-600 text-white px-1.5 py-0.5 rounded font-semibold">TODAY</span>}
                     {row.isHoliday && <div className="text-[10px] text-orange-600 font-medium mt-0.5">{row.holidayName}</div>}
                     {isAbsent && <div className="text-[10px] text-red-600 font-semibold mt-0.5">Absent</div>}
+                    {leave && <div className={`text-[10px] font-semibold mt-0.5 ${leave.text}`}>{leave.label}</div>}
                     {row.status === 'pending' && <div className="text-[10px] text-amber-600 font-semibold mt-0.5">⏳ Pending approval</div>}
                     {row.status === 'rejected' && <div className="text-[10px] text-red-500 font-semibold mt-0.5">✕ Rejected</div>}
                   </td>
@@ -371,6 +405,8 @@ const MonthGrid = ({ employee, month, year, holidays, fetchFn, saveFn, deleteFn 
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-purple-100 border border-purple-200 inline-block" /> Sunday</span>
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-orange-100 border border-orange-200 inline-block" /> Holiday</span>
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-red-100 border border-red-200 inline-block" /> Absent</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-200 inline-block" /> Paid Leave</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-100 border border-rose-200 inline-block" /> Unpaid Leave</span>
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-100 border border-blue-200 inline-block" /> Today</span>
         <span className="flex items-center gap-1.5"><div className="w-2 h-2 bg-yellow-400 rounded-full" /> Unsaved</span>
         <span className="flex items-center gap-1.5"><HiOutlineCheck className="w-3.5 h-3.5 text-green-500" /> Saved</span>
@@ -635,6 +671,7 @@ const MyAttendanceView = () => {
             holidays={holidays}
             fetchFn={({ month, year }) => getMyAttendanceAPI({ month, year }).then(r => r.data.records)}
             saveFn={addMyAttendanceAPI}
+            requestsFn={fetchMyRequests}
           />
         ) : (
           <div className="bg-white rounded-xl border border-gray-200 py-12 text-center">

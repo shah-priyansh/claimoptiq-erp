@@ -127,6 +127,7 @@ const RequestsTab = ({ isSuperAdmin }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState({});
+  const [historyFilter, setHistoryFilter] = useState('all');
 
   const load = async () => {
     setLoading(true);
@@ -169,6 +170,9 @@ const RequestsTab = ({ isSuperAdmin }) => {
   };
 
   const pendingReview = review.filter(r => r.status === 'pending');
+  const reviewed = review
+    .filter(r => r.status !== 'pending' && (historyFilter === 'all' || r.status === historyFilter))
+    .sort((a, b) => new Date(b.reviewedAt || b.updatedAt) - new Date(a.reviewedAt || a.updatedAt));
 
   return (
     <div className="space-y-6">
@@ -203,6 +207,49 @@ const RequestsTab = ({ isSuperAdmin }) => {
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg disabled:opacity-50">
                       <HiOutlineX className="w-4 h-4" /> Reject
                     </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Super-admin history — approved / rejected requests */}
+      {isSuperAdmin && (
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
+            <h3 className="text-sm font-semibold text-gray-900">Reviewed Requests</h3>
+            <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-xs">
+              {[['all', 'All'], ['approved', 'Approved'], ['rejected', 'Rejected']].map(([k, label]) => (
+                <button key={k} onClick={() => setHistoryFilter(k)}
+                  className={`px-3 py-1 font-medium ${historyFilter === k ? 'bg-primary-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {loading ? (
+            <div className="py-8 text-center text-gray-400 text-sm">Loading…</div>
+          ) : reviewed.length === 0 ? (
+            <div className="py-8 text-center text-gray-400 text-sm">No reviewed requests.</div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {reviewed.map(r => (
+                <div key={r.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-gray-800 text-sm">{r.employee?.name}</span>
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">{TYPE_LABEL[r.type]}</span>
+                      <StatusBadge s={r.status} />
+                    </div>
+                    <div className="text-xs text-gray-500 mt-0.5">
+                      {detailText(r)}{r.reason ? ` · ${r.reason}` : ''}{r.reviewNote ? ` · note: ${r.reviewNote}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-gray-400 text-right shrink-0">
+                    {r.reviewedBy?.name && <div>by {r.reviewedBy.name}</div>}
+                    <div>{fmt(r.reviewedAt)}</div>
                   </div>
                 </div>
               ))}
