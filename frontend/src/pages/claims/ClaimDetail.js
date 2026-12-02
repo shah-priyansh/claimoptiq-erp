@@ -22,6 +22,7 @@ import SearchableSelect from '../../components/ui/SearchableSelect';
 import { isValidPhone, onPhoneInput } from '../../utils/validators';
 import { resolveAutomationStatus } from '../../utils/statusAutomation';
 import Loader from '../../components/ui/Loader';
+import JSZip from 'jszip';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const CATEGORY_LABELS = {
@@ -245,6 +246,7 @@ const ClaimDetail = () => {
   };
   const [saving, setSaving] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState(null);
+  const [zipping, setZipping] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [statusDropOpen, setStatusDropOpen] = useState(false);
   const [statusDropPos, setStatusDropPos] = useState({ top: 0, left: 0 });
@@ -816,6 +818,49 @@ const ClaimDetail = () => {
     acc[cat].push({ ...doc, _origIdx: idx, _url: getClaimDocFileURL(claim._id, doc._id, false), _downloadUrl: getClaimDocFileURL(claim._id, doc._id, true) });
     return acc;
   }, {});
+  const downloadAllDocs = async () => {
+    if (!allDocs.length || zipping) return;
+    setZipping(true);
+    try {
+      const zip = new JSZip();
+      const clean = (s) => String(s).replace(/[/\\?%*:|"<>]/g, '_').trim();
+      const used = new Set();
+      const results = await Promise.allSettled(allDocs.map(async (doc) => {
+        const res = await fetch(getClaimDocFileURL(claim._id, doc._id, true));
+        if (!res.ok) throw new Error(res.statusText);
+        return res.blob();
+      }));
+      let failed = 0;
+      results.forEach((r, i) => {
+        if (r.status === 'rejected') { failed++; return; }
+        const doc = allDocs[i];
+        const folder = clean(CATEGORY_LABELS[doc.category || 'other'] || doc.category || 'Other');
+        let name = clean(doc.originalName || `file_${i + 1}`);
+        // Same-named files in one folder would overwrite each other in the zip.
+        if (used.has(`${folder}/${name}`)) {
+          const dot = name.lastIndexOf('.');
+          name = dot > 0 ? `${name.slice(0, dot)} (${i + 1})${name.slice(dot)}` : `${name} (${i + 1})`;
+        }
+        used.add(`${folder}/${name}`);
+        zip.file(`${folder}/${name}`, r.value);
+      });
+      if (failed === allDocs.length) throw new Error('all failed');
+      if (failed) toast.warning(`${failed} file(s) could not be downloaded and were skipped`);
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${clean([claim.patientName, claim.ccnNo].filter(Boolean).join('_') || 'claim')}_documents.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error('Failed to download documents');
+    } finally {
+      setZipping(false);
+    }
+  };
   const sortedCats = [
     ...CATEGORY_ORDER.filter(c => docGroups[c]),
     ...Object.keys(docGroups).filter(c => !CATEGORY_ORDER.includes(c)),
@@ -1774,9 +1819,18 @@ const ClaimDetail = () => {
                     </p>
                   </div>
                 </div>
-                {isEditable && (
-                  <UploadLabel label="Select Files" onChange={e => handleFileSelect(e, 'other')} />
-                )}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {allDocs.length > 0 && (
+                    <button type="button" onClick={downloadAllDocs} disabled={zipping}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                      <HiOutlineDownload className="w-4 h-4" />
+                      {zipping ? 'Preparing ZIP…' : `Download All (${allDocs.length})`}
+                    </button>
+                  )}
+                  {isEditable && (
+                    <UploadLabel label="Select Files" onChange={e => handleFileSelect(e, 'other')} />
+                  )}
+                </div>
               </div>
 
               {allDocs.length > 0 && (
