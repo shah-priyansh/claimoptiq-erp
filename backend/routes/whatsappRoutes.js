@@ -7,6 +7,7 @@ const { protect, checkPermission } = require('../middleware/auth');
 router.get('/webhook', ctrl.verifyWebhook);
 router.post('/webhook', ctrl.receiveWebhook);
 
+router.get('/reminder/:invoiceId/statement.pdf', protect, checkPermission('invoices', 'view'), ctrl.statementPdf);
 router.get('/reminder/:invoiceId', protect, checkPermission('invoices', 'view'), ctrl.previewReminder);
 router.post('/reminder/:invoiceId', protect, checkPermission('invoices', 'view'), ctrl.sendReminder);
 

@@ -6,7 +6,8 @@
 //   WHATSAPP_APP_SECRET        Meta app secret, used to check webhook signatures
 //   WHATSAPP_VERIFY_TOKEN      any string; must match the one typed in the Meta dashboard
 //   WHATSAPP_API_VERSION       Graph API version (default v23.0)
-//   WHATSAPP_REMINDER_TEMPLATE approved template name (default payment_reminder)
+//   WHATSAPP_REMINDER_TEMPLATE approved template name (default payment_reminder_v2:
+//                              DOCUMENT header + 5 body variables)
 //   WHATSAPP_REMINDER_LANG     template language code (default en)
 const crypto = require('crypto');
 
@@ -16,7 +17,7 @@ const cfg = () => ({
   appSecret: process.env.WHATSAPP_APP_SECRET || '',
   verifyToken: process.env.WHATSAPP_VERIFY_TOKEN || '',
   version: process.env.WHATSAPP_API_VERSION || 'v23.0',
-  reminderTemplate: process.env.WHATSAPP_REMINDER_TEMPLATE || 'payment_reminder',
+  reminderTemplate: process.env.WHATSAPP_REMINDER_TEMPLATE || 'payment_reminder_v2',
   reminderLang: process.env.WHATSAPP_REMINDER_LANG || 'en',
 });
 
@@ -47,33 +48,58 @@ class WhatsAppError extends Error {
   }
 }
 
-const sendTemplate = async ({ to, name, lang, params = [] }) => {
+const graphError = (res, data) => {
+  const err = data.error || {};
+  const msg = err.error_data?.details || err.message || `WhatsApp API error (HTTP ${res.status})`;
+  return new WhatsAppError(msg, res.status, err);
+};
+
+// Uploads a file to WhatsApp's media store and returns its media id
+// (valid for 30 days), for use in a template's document header.
+const uploadMedia = async (buffer, filename, mimeType = 'application/pdf') => {
   const c = cfg();
   if (!isConfigured()) throw new WhatsAppError('WhatsApp is not configured on the server', 503);
-  const url = `https://graph.facebook.com/${c.version}/${c.phoneNumberId}/messages`;
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mimeType);
+  form.append('file', new Blob([buffer], { type: mimeType }), filename);
+  const res = await fetch(`https://graph.facebook.com/${c.version}/${c.phoneNumberId}/media`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${c.token}` },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.id) throw graphError(res, data);
+  return data.id;
+};
+
+// `document` (optional): { id, filename } — fills a template's DOCUMENT header.
+const sendTemplate = async ({ to, name, lang, params = [], document }) => {
+  const c = cfg();
+  if (!isConfigured()) throw new WhatsAppError('WhatsApp is not configured on the server', 503);
+  const components = [];
+  if (document) {
+    components.push({
+      type: 'header',
+      parameters: [{ type: 'document', document: { id: document.id, filename: document.filename } }],
+    });
+  }
+  if (params.length) {
+    components.push({ type: 'body', parameters: params.map((p) => ({ type: 'text', text: cleanParam(p) })) });
+  }
   const body = {
     messaging_product: 'whatsapp',
     to,
     type: 'template',
-    template: {
-      name,
-      language: { code: lang },
-      components: params.length
-        ? [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: cleanParam(p) })) }]
-        : [],
-    },
+    template: { name, language: { code: lang }, components },
   };
-  const res = await fetch(url, {
+  const res = await fetch(`https://graph.facebook.com/${c.version}/${c.phoneNumberId}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${c.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = data.error || {};
-    const msg = err.error_data?.details || err.message || `WhatsApp API error (HTTP ${res.status})`;
-    throw new WhatsAppError(msg, res.status, err);
-  }
+  if (!res.ok) throw graphError(res, data);
   return data.messages?.[0]?.id || null;
 };
 
@@ -97,4 +123,4 @@ const verifySignature = (rawBody, header) => {
   return crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(expected, 'hex'));
 };
 
-module.exports = { cfg, isConfigured, normalizePhone, cleanParam, sendTemplate, verifySignature, WhatsAppError };
+module.exports = { cfg, isConfigured, normalizePhone, cleanParam, uploadMedia, sendTemplate, verifySignature, WhatsAppError };

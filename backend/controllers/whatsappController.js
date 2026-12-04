@@ -1,15 +1,27 @@
 const prisma = require('../config/prisma');
 const wa = require('../services/whatsapp');
+const { getInvoiceTemplate } = require('./siteSettingController');
+const renderStatementPdf = require('../utils/renderStatementPdf');
 
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inrShort = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const invoiceLabel = (inv) => inv.invoiceNumber || `Draft-${String(inv.id).slice(0, 8)}`;
 const counterpartyName = (inv) => inv?.hospital?.name || inv?.party?.name || inv?.partyName || '';
 
 const MAX_LISTED = 10;
+const OPEN_INVOICE_FIELDS = {
+  id: true, invoiceNumber: true, invoiceDate: true, issuedAt: true, createdAt: true,
+  dueDate: true, grandTotal: true, amountPaid: true, amountPending: true,
+};
+
+const statementFilename = (name) =>
+  `Statement-${String(name || 'party').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60)}.pdf`;
 
 // Loads the invoice plus every other still-owed invoice of the same party and
-// turns them into the four-variable payment_reminder template body:
-//   {{1}} party name   {{2}} invoice list   {{3}} total   {{4}} company + phone
+// turns them into the payment_reminder_v2 template body:
+//   {{1}} party name   {{2}} invoice list (▪️ separated — variables can't hold
+//   line breaks)   {{3}} total   {{4}} company name   {{5}} company phone
+// The full per-invoice table goes in the attached statement PDF.
 const buildReminder = async (invoiceId) => {
   const invoice = await prisma.invoice.findUnique({
     where: { id: invoiceId },
@@ -24,36 +36,49 @@ const buildReminder = async (invoiceId) => {
   if (invoice.partyId) {
     open = await prisma.invoice.findMany({
       where: { partyId: invoice.partyId, status: { in: ['issued', 'partially_paid'] }, amountPending: { gt: 0 } },
-      select: { id: true, invoiceNumber: true, amountPending: true, invoiceDate: true },
+      select: OPEN_INVOICE_FIELDS,
       orderBy: [{ invoiceDate: 'asc' }, { createdAt: 'asc' }],
     });
   }
   if (!open.length) open = [invoice];
 
   const total = open.reduce((s, i) => s + (Number(i.amountPending) || 0), 0);
-  const listed = open.slice(0, MAX_LISTED).map((i) => `${invoiceLabel(i)} (${inr(i.amountPending)})`);
-  if (open.length > MAX_LISTED) listed.push(`and ${open.length - MAX_LISTED} more`);
+  const listed = open.slice(0, MAX_LISTED).map((i) => `▪️ ${invoiceLabel(i)} – ${inrShort(i.amountPending)}`);
+  if (open.length > MAX_LISTED) listed.push(`▪️ +${open.length - MAX_LISTED} more (see attached statement)`);
 
-  const settings = await prisma.siteSetting.findMany({
-    where: { key: { in: ['invoice_company_name', 'invoice_company_phone'] } },
-  });
-  const s = Object.fromEntries(settings.map((r) => [r.key, r.value]));
-  const company = s.invoice_company_name || 'First Care Consultancy';
-  const companyPhone = s.invoice_company_phone || '';
+  const template = await getInvoiceTemplate();
+  const company = template.invoice_company_name || 'First Care Consultancy';
+  const companyPhone = template.invoice_company_phone || '';
+  const partyName = counterpartyName(invoice) || 'Sir/Madam';
 
-  const params = [
-    counterpartyName(invoice) || 'Sir/Madam',
-    listed.join(', '),
-    inr(total),
-    companyPhone ? `${company} (${companyPhone})` : company,
-  ];
+  const params = [partyName, listed.join('  '), inr(total), company, companyPhone || '-'];
   return {
     invoice,
+    open,
+    partyName,
+    template,
     params,
     invoiceCount: open.length,
     total,
     defaultPhone: invoice.party?.phone || invoice.hospital?.phone || '',
   };
+};
+
+const buildStatement = (r) => renderStatementPdf({ partyName: r.partyName, invoices: r.open, template: r.template });
+
+// GET /api/whatsapp/reminder/:invoiceId/statement.pdf — the PDF that gets attached.
+exports.statementPdf = async (req, res) => {
+  try {
+    const r = await buildReminder(req.params.invoiceId);
+    if (!r) return res.status(404).json({ message: 'Invoice not found' });
+    const pdf = await buildStatement(r);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${statementFilename(r.partyName)}"`);
+    res.send(pdf);
+  } catch (err) {
+    console.error('[whatsapp] statement failed:', err);
+    res.status(500).json({ message: 'Failed to build statement' });
+  }
 };
 
 // GET /api/whatsapp/reminder/:invoiceId — what would be sent, plus recent sends.
@@ -101,7 +126,12 @@ exports.sendReminder = async (req, res) => {
     };
     let waMessageId;
     try {
-      waMessageId = await wa.sendTemplate({ to, name: c.reminderTemplate, lang: c.reminderLang, params: r.params });
+      const filename = statementFilename(r.partyName);
+      const mediaId = await wa.uploadMedia(await buildStatement(r), filename);
+      waMessageId = await wa.sendTemplate({
+        to, name: c.reminderTemplate, lang: c.reminderLang, params: r.params,
+        document: { id: mediaId, filename },
+      });
     } catch (err) {
       await prisma.whatsAppMessage.create({ data: { ...base, status: 'failed', error: err.message } });
       return res.status(err.status === 503 ? 503 : 502).json({ message: err.message });

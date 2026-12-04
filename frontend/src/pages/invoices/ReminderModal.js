@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { HiOutlineX, HiOutlineClipboardCopy, HiOutlinePaperAirplane } from 'react-icons/hi';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
-import { getPublicStatsAPI, getInvoicesAPI, getWhatsAppReminderAPI, sendWhatsAppReminderAPI } from '../../services/api';
+import { getPublicStatsAPI, getInvoicesAPI, getWhatsAppReminderAPI, sendWhatsAppReminderAPI, whatsAppStatementPdfUrl } from '../../services/api';
 import { buildPartyReminderMessage } from '../../utils/invoice';
 import { formatDateTime } from '../../utils/format';
 
@@ -23,9 +23,10 @@ const STATUS_STYLE = {
 //
 // Two ways to deliver it:
 //   • Copy Message — operator pastes the (editable) text into WhatsApp.
-//   • Send on WhatsApp — the server sends Meta's approved `payment_reminder`
-//     template through the WhatsApp Cloud API. Template wording is fixed by
-//     Meta approval, so edits in the textarea do NOT apply to this send.
+//   • Send on WhatsApp — the server sends Meta's approved `payment_reminder_v2`
+//     template through the WhatsApp Cloud API, with a "Statement of
+//     Outstanding" PDF attached. Template wording is fixed by Meta approval,
+//     so edits in the textarea do NOT apply to this send.
 const ReminderModal = ({ open, invoice, onClose }) => {
   const { roleSlug } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -135,8 +136,12 @@ const ReminderModal = ({ open, invoice, onClose }) => {
                   ) : (
                     <>
                       <p className="text-xs text-gray-500 mb-2">
-                        Sends the approved <code>{wa.template}</code> template for {wa.invoiceCount} open invoice{wa.invoiceCount === 1 ? '' : 's'}.
-                        Edits in the box above are not included.
+                        Sends the approved <code>{wa.template}</code> template for {wa.invoiceCount} open invoice{wa.invoiceCount === 1 ? '' : 's'},
+                        with a{' '}
+                        <a href={whatsAppStatementPdfUrl(invoiceId)} target="_blank" rel="noreferrer" className="text-primary-600 hover:underline">
+                          PDF statement
+                        </a>{' '}
+                        attached. Edits in the box above are not included.
                       </p>
                       <div className="flex gap-2">
                         <input
