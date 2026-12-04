@@ -1294,3 +1294,28 @@ model LoanInstallment {
   @@index([loanId])
   @@map("loan_installments")
 }
+
+// ─── WhatsApp Cloud API ───────────────────────────────────────────
+
+// One row per WhatsApp message sent (direction 'out') or received ('in').
+// Outgoing rows are created when the API accepts a send and then updated by
+// the Meta webhook as status moves sent → delivered → read (or failed).
+model WhatsAppMessage {
+  id          String    @id @default(uuid())
+  waMessageId String?   @unique @map("wa_message_id")
+  direction   String    @default("out")
+  phone       String
+  partyId     String?   @map("party_id")
+  invoiceId   String?   @map("invoice_id")
+  template    String    @default("")
+  body        String    @default("")
+  status      String    @default("pending")
+  error       String    @default("")
+  sentById    String?   @map("sent_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([partyId])
+  @@index([invoiceId])
+  @@map("whatsapp_messages")
+}

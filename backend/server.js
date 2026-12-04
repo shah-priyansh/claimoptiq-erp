@@ -21,7 +21,8 @@ app.use(cors({
   ],
   credentials: true
 }));
-app.use(express.json({ limit: '10mb' }));
+// Keep the raw bytes so the WhatsApp webhook can verify Meta's HMAC signature.
+app.use(express.json({ limit: '10mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -54,6 +55,7 @@ app.use('/api/bank-accounts', require('./routes/bankAccountRoutes'));
 app.use('/api/backup', require('./routes/backupRoutes'));
 app.use('/api/journal-entries', require('./routes/journalEntryRoutes'));
 app.use('/api/loans', require('./routes/loanRoutes'));
+app.use('/api/whatsapp', require('./routes/whatsappRoutes'));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', message: 'ClaimOptiq API is running' });
