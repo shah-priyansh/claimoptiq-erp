@@ -16,7 +16,11 @@ const { reserveNextHospitalBillNumber, peekNextHospitalBillNumber } = require('.
 const renderHospitalFinalBillPdf = require('../utils/renderHospitalFinalBillPdf');
 const { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope } = require('../utils/hospitalScope');
 const { PREAUTH_SECTIONS, sanitizePreAuth } = require('../utils/preauth/fields');
-const { pickPreAuthForm, describeTemplate, uploadPath, builtInBytes, layoutMatches } = require('../utils/preauth/templates');
+const {
+  pickPreAuthForm, describeTemplate, uploadPath, builtInBytes, layoutMatches,
+  GIPSA, insurerNeedsTpa, gipsaApplies,
+} = require('../utils/preauth/templates');
+const { PDFDocument } = require('pdf-lib');
 const renderPreAuthPdf = require('../utils/preauth/renderPreAuthPdf');
 
 // D.O.A is optional. A blank, unparseable, or pre-1970 value is stored as NULL
@@ -2300,6 +2304,10 @@ exports.getPreAuthTemplate = async (req, res) => {
       template: describeTemplate(form.template),
       // A blank PDF is on file but there's no pre-fill mapping for it yet.
       blankOnly: !form.template && !!form.upload,
+      // TPA-only insurer (PSU / Raheja QBE) with no TPA picked yet.
+      tpaRequired: !tpaRow && insurerNeedsTpa(insurer?.name),
+      // GIPSA declaration page gets appended (PSU insurers).
+      gipsa: gipsaApplies(insurer?.name),
       payerKind: tpaRow ? 'tpa' : 'insurer',
       payerName: tpaRow?.name || insurer?.name || '',
     });
@@ -2322,6 +2330,11 @@ exports.downloadPreAuthPdf = async (req, res) => {
     if (await claimOutOfScope(req.user, claim)) {
       return res.status(403).json({ message: "You can only view your own hospital's claims" });
     }
+    if (!claim.tpa && insurerNeedsTpa(claim.insuranceCompany?.name)) {
+      return res.status(400).json({
+        message: `${claim.insuranceCompany.name} processes cashless claims only through a TPA — select the TPA on the claim to get its pre-auth form`,
+      });
+    }
     const { template, upload } = pickPreAuthForm({ insurer: claim.insuranceCompany, tpa: claim.tpa });
     const uploaded = upload && fs.existsSync(uploadPath(upload.file)) ? fs.readFileSync(uploadPath(upload.file)) : null;
     if (!template && !uploaded) {
@@ -2337,6 +2350,15 @@ exports.downloadPreAuthPdf = async (req, res) => {
       buf = await renderPreAuthPdf(claim, template, base);
     } else {
       buf = uploaded;
+    }
+    // PSU insurers also need the GIPSA network declaration — fill it and
+    // append it after the TPA's form so both print in one go.
+    if (gipsaApplies(claim.insuranceCompany?.name)) {
+      const gipsa = await renderPreAuthPdf(claim, GIPSA, builtInBytes(GIPSA));
+      const out = await PDFDocument.load(buf, { ignoreEncryption: true });
+      const extra = await PDFDocument.load(gipsa);
+      (await out.copyPages(extra, extra.getPageIndices())).forEach((pg) => out.addPage(pg));
+      buf = Buffer.from(await out.save());
     }
     const safeName = (claim.patientName || 'patient').replace(/[^\w.-]+/g, '_');
     res.setHeader('Content-Type', 'application/pdf');

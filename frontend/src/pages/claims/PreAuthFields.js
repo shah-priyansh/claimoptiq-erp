@@ -135,12 +135,20 @@ const PreAuthFields = ({ insuranceCompany, tpa, value, onChange, embedded = fals
         ) : (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
             <HiOutlineExclamation className="w-3.5 h-3.5" />
-            {info.blankOnly
-              ? `${info.payerName}: blank form only (no pre-fill yet)`
-              : info.payerName ? `No pre-auth form set up for ${info.payerName} yet` : 'Select an insurance company / TPA'}
+            {info.tpaRequired
+              ? `${info.payerName} works only through a TPA — select the TPA`
+              : info.blankOnly
+                ? `${info.payerName}: blank form only (no pre-fill yet)`
+                : info.payerName ? `No pre-auth form set up for ${info.payerName} yet` : 'Select an insurance company / TPA'}
           </span>
         )}
       </div>
+      {info.gipsa && !info.tpaRequired && (
+        <p className="text-xs text-gray-500 mb-4 -mt-2">
+          PSU insurer — the GIPSA network declaration page is attached after the pre-auth form, pre-filled.
+        </p>
+      )}
+
       {actions && (template || info.blankOnly) && (
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-3 py-2.5 rounded-lg bg-gray-50 border border-gray-100">
           <p className="text-xs text-gray-500">The form uses this claim's <strong>saved</strong> details — save changes first, then view or download.</p>

@@ -1,7 +1,8 @@
 // Links each shipped blank pre-auth form (utils/preauth/library.js) to the
 // insurer / TPA master(s) whose name matches. Dry run by default — prints the
-// plan and changes nothing; pass --apply to write. Safe to re-run: a master
-// that already has a form (uploaded or shipped) is left alone unless --force.
+// plan and changes nothing; pass --apply to write. Safe to re-run: a form an
+// operator uploaded is never replaced (unless --force); a link to an older
+// shipped form is moved to the manifest's current one.
 //
 //   node scripts/attachPreAuthForms.js            # preview
 //   node scripts/attachPreAuthForms.js --apply    # write
@@ -50,16 +51,18 @@ const MODELS = { tpa: 'tPA', insurer: 'insuranceCompany' };
     for (const { kind, master, entry } of plan) {
       if (conflictIds.has(master.id)) continue;
       const label = `${kind.padEnd(7)} ${master.name}${master.isActive ? '' : ' (inactive)'}`;
-      if (master.preAuthFormFile && !FORCE) {
-        console.log(`  = ${label}  — already has "${master.preAuthFormFile}", kept`);
+      const target = `library/${entry.file}`;
+      const isUploaded = master.preAuthFormFile && !master.preAuthFormFile.startsWith('library/');
+      if (master.preAuthFormFile === target || (isUploaded && !FORCE)) {
+        if (isUploaded) console.log(`  = ${label}  — uploaded form "${master.preAuthFormFile}", kept`);
         kept++;
         continue;
       }
-      console.log(`  + ${label}  <- ${entry.file}`);
+      console.log(`  ${master.preAuthFormFile ? '~' : '+'} ${label}  <- ${entry.file}${master.preAuthFormFile ? ` (was ${master.preAuthFormFile})` : ''}`);
       if (APPLY) {
         await prisma[MODELS[kind]].update({
           where: { id: master.id },
-          data: { preAuthFormFile: `library/${entry.file}`, preAuthFormName: entry.name },
+          data: { preAuthFormFile: target, preAuthFormName: entry.name },
         });
       }
       written++;

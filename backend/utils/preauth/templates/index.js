@@ -17,6 +17,17 @@ const TEMPLATES = [
   require('./tataAig'),
 ];
 
+const GIPSA = require('./gipsa');
+
+// Insurers that process cashless only through an external TPA — a claim on
+// one of these needs a TPA selected to get a pre-auth form.
+const TPA_ONLY_INSURERS = /new\s*india\s*assurance|national\s*insurance|oriental\s*insurance|united\s*india\s*insurance|raheja|\bqbe\b/i;
+// GIPSA PSU insurers: their claims also need the GIPSA network declaration,
+// appended after the TPA's pre-auth form.
+const GIPSA_INSURERS = /new\s*india\s*assurance|national\s*insurance|oriental\s*insurance|united\s*india\s*insurance/i;
+const insurerNeedsTpa = (name) => TPA_ONLY_INSURERS.test(name || '');
+const gipsaApplies = (name) => GIPSA_INSURERS.test(name || '');
+
 const FORMS_DIR = path.join(__dirname, '..', '..', '..', 'assets', 'preauth-forms');
 const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
 
@@ -78,6 +89,7 @@ const layoutMatches = async (bytes, template) => {
 };
 
 module.exports = {
+  GIPSA, insurerNeedsTpa, gipsaApplies,
   TEMPLATES, findTemplate, resolveMasterForm, pickPreAuthForm,
   describeTemplate, describeMasterForm, uploadPath, builtInBytes, layoutMatches,
 };

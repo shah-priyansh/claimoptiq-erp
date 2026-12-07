@@ -51,6 +51,10 @@ const FORMATS = {
     return `${pad2(Math.min(Math.floor(d / 365), 99))}${pad2(Math.floor((d % 365) / 30))}${pad2(d % 365 % 30)}`;
   },
   age: (_, vals) => (vals.ageYears ? `${vals.ageYears} Y${vals.ageMonths ? ` ${vals.ageMonths} M` : ''}` : ''),
+  ageSex: (_, vals) => {
+    const sex = { male: 'M', female: 'F', third: 'TG' }[vals.gender] || '';
+    return [vals.ageYears ? `${vals.ageYears} Y` : '', sex].filter(Boolean).join(' / ');
+  },
   yesNo: (v) => (v === 'yes' ? 'YES' : v === 'no' ? 'NO' : ''),
   lower: (v) => String(v || '').toLowerCase(),
   // Pre-printed form text that only needs the option label, e.g. drug route.
