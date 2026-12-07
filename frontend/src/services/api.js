@@ -351,6 +351,61 @@ export const getHospitalFinalBillPdfURL = (claimId) => {
   const token = localStorage.getItem('token') || '';
   return `${base}/claims/${claimId}/hospital-final-bill/pdf?token=${encodeURIComponent(token)}`;
 };
+// Per-master cashless pre-auth form. `base` is '/tpa' or '/insurance'.
+export const getPreAuthTemplateOptionsAPI = (base) => API.get(`${base}/preauth-templates`);
+export const uploadMasterPreAuthFormAPI = (base, id, file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return API.post(`${base}/${id}/preauth-form`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+export const deleteMasterPreAuthFormAPI = (base, id) => API.delete(`${base}/${id}/preauth-form`);
+export const setMasterPreAuthTemplateAPI = (base, id, template) => API.put(`${base}/${id}/preauth-template`, { template });
+// Opens an authenticated PDF endpoint in a new tab. The tab is opened
+// synchronously (inside the click) so popup blockers allow it; the error body
+// arrives as a Blob, so the server's message is unpacked before rethrowing.
+const previewAuthedPdf = async (path) => {
+  const win = window.open('', '_blank');
+  try {
+    const { data } = await API.get(path, { responseType: 'blob' });
+    const url = URL.createObjectURL(data);
+    if (win) win.location = url;
+    else window.open(url, '_blank');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    if (win) win.close();
+    const body = err.response?.data;
+    if (body instanceof Blob) {
+      try { err.message = JSON.parse(await body.text()).message || err.message; } catch { /* keep default */ }
+    }
+    throw err;
+  }
+};
+export const previewMasterPreAuthForm = (base, id) => previewAuthedPdf(`${base}/${id}/preauth-form`);
+// Cashless pre-auth: which form applies to an insurer/TPA pair + field catalogue.
+export const getPreAuthTemplateAPI = (params) => API.get('/claims/preauth-template', { params });
+// Opens the claim's pre-filled pre-auth form in a new tab.
+export const previewPreAuthPdf = (claimId) => previewAuthedPdf(`/claims/${claimId}/preauth-form/pdf`);
+// Saves the claim's pre-filled pre-auth form as a file (same <a download>
+// approach as openInvoicePdf so the browser keeps the readable filename).
+export const downloadPreAuthPdf = async (claimId, filename) => {
+  try {
+    const { data } = await API.get(`/claims/${claimId}/preauth-form/pdf`, { responseType: 'blob' });
+    const url = URL.createObjectURL(data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || `pre-auth-${claimId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    const body = err.response?.data;
+    if (body instanceof Blob) {
+      try { err.message = JSON.parse(await body.text()).message || err.message; } catch { /* keep default */ }
+    }
+    throw err;
+  }
+};
 export const bulkUpdateStatusAPI = (ids, status) => API.put('/claims/bulk-status', { ids, status });
 export const bulkBillAPI = (ids, isBilled = true) => API.put('/claims/bulk-bill', { ids, isBilled });
 export const uploadDocumentsAPI = (id, formData) => API.post(`/claims/${id}/documents`, formData, {

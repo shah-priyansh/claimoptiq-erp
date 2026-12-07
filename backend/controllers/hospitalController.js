@@ -141,6 +141,10 @@ const buildHospitalData = async (body) => {
   if (body.invoiceName !== undefined) {
     data.invoiceName = typeof body.invoiceName === 'string' ? body.invoiceName.trim() : '';
   }
+  // Rohini ID — printed on cashless pre-auth forms. Same omit-means-keep guard.
+  if (body.rohiniId !== undefined) {
+    data.rohiniId = typeof body.rohiniId === 'string' ? body.rohiniId.trim() : '';
+  }
   // Per-hospital GST / TDS / invoicePrefix were retired 2026-06-16 — all
   // three are now single platform-wide settings in Site Settings → Invoice
   // Template. Any legacy clients still sending those fields are silently

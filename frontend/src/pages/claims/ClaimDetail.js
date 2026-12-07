@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { getClaimAPI, updateClaimAPI, updateClaimStatusHistoryAPI, deleteClaimStatusHistoryAPI, uploadDocumentsAPI, deleteDocumentAPI, getClaimStatusesAPI, getClaimDocumentTypesAPI, getHospitalsAPI, getInsuranceAPI, getTPAAPI, getClaimProcessByValuesAPI, getClaimDocFileURL, getHospitalFinalBillPdfURL } from '../../services/api';
+import { getClaimAPI, updateClaimAPI, updateClaimStatusHistoryAPI, deleteClaimStatusHistoryAPI, uploadDocumentsAPI, deleteDocumentAPI, getClaimStatusesAPI, getClaimDocumentTypesAPI, getHospitalsAPI, getInsuranceAPI, getTPAAPI, getClaimProcessByValuesAPI, getClaimDocFileURL, getHospitalFinalBillPdfURL, previewPreAuthPdf, downloadPreAuthPdf } from '../../services/api';
+import PreAuthFields from './PreAuthFields';
 import HospitalFinalBillModal from './HospitalFinalBillModal';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -278,6 +279,7 @@ const ClaimDetail = () => {
   const [dischargeForm, setDischargeForm] = useState({});
   const [billModalOpen, setBillModalOpen] = useState(false);
   const [admissionForm, setAdmissionForm] = useState({});
+  const [preAuthDownloading, setPreAuthDownloading] = useState(false);
   const [mobileError, setMobileError] = useState('');
   const [fileForm, setFileForm] = useState({});
   const [settlementForm, setSettlementForm] = useState({});
@@ -395,6 +397,7 @@ const ClaimDetail = () => {
         treatmentType: data.treatmentType || '',
         diagnosis: data.diagnosis || '',
         surgeryName: data.surgeryName || '',
+        preAuth: data.preAuth && typeof data.preAuth === 'object' ? data.preAuth : {},
       });
       setMobileError('');
       setDischargeForm({
@@ -818,6 +821,27 @@ const ClaimDetail = () => {
     acc[cat].push({ ...doc, _origIdx: idx, _url: getClaimDocFileURL(claim._id, doc._id, false), _downloadUrl: getClaimDocFileURL(claim._id, doc._id, true) });
     return acc;
   }, {});
+  const isCashlessType = claim.claimType === 'cashless' || claim.claimType === 'cashless_anywhere';
+  // The insurer / TPA's common form, filled with this claim's saved details.
+  const openPreAuthForm = async () => {
+    try {
+      await previewPreAuthPdf(claim._id);
+    } catch (error) {
+      toast.error(error.message || 'Failed to open pre-auth form');
+    }
+  };
+  const saveCleanName = (s) => String(s || '').replace(/[/\\?%*:|"<>]/g, '').replace(/\s+/g, ' ').trim();
+  const handleDownloadPreAuth = async () => {
+    setPreAuthDownloading(true);
+    try {
+      const payer = claim.tpa?.name || claim.insuranceCompany?.name || '';
+      await downloadPreAuthPdf(claim._id, `Pre-Auth - ${saveCleanName(claim.patientName)}${payer ? ` - ${saveCleanName(payer)}` : ''}.pdf`);
+    } catch (error) {
+      toast.error(error.message || 'Failed to download pre-auth form');
+    } finally {
+      setPreAuthDownloading(false);
+    }
+  };
   const downloadAllDocs = async () => {
     if (!allDocs.length || zipping) return;
     setZipping(true);
@@ -992,6 +1016,20 @@ const ClaimDetail = () => {
                 <span className={`px-3 py-1.5 rounded-full text-xs font-bold ${claim.isBilled ? 'bg-teal-100 text-teal-800' : 'bg-gray-100 text-gray-600'}`}>
                   {claim.isBilled ? 'FCC Billed' : 'Unbilled'}
                 </span>
+              )}
+              {isCashlessType && (
+                <div className="inline-flex rounded-lg border border-primary-100 overflow-hidden">
+                  <button onClick={openPreAuthForm}
+                    title="View the pre-auth form filled with this claim's saved details"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100 transition-colors">
+                    <HiOutlineDocumentText className="w-4 h-4" /> Pre-Auth Form
+                  </button>
+                  <button onClick={handleDownloadPreAuth} disabled={preAuthDownloading}
+                    title="Download the filled pre-auth form"
+                    className="inline-flex items-center px-2 py-1.5 text-primary-700 bg-primary-50 hover:bg-primary-100 border-l border-primary-100 disabled:opacity-50 transition-colors">
+                    {preAuthDownloading ? <Spinner sm /> : <HiOutlineDownload className="w-4 h-4" />}
+                  </button>
+                </div>
               )}
               <button onClick={openSticker}
                 title="Print courier sticker"
@@ -1544,6 +1582,28 @@ const ClaimDetail = () => {
                   ...(claim.treatmentType === 'Surgical' ? [['Surgery Name', claim.surgeryName || '—']] : []),
                 ].map(([l, v]) => <StatCard key={l} label={l} value={v} />)}
               </div>
+            )}
+
+            {isEditable && (admissionForm.claimType === 'cashless' || admissionForm.claimType === 'cashless_anywhere') && (
+              <PreAuthFields
+                embedded
+                insuranceCompany={admissionForm.insuranceCompany}
+                tpa={admissionForm.tpa}
+                value={admissionForm.preAuth}
+                onChange={preAuth => setAdmissionForm(f => ({ ...f, preAuth }))}
+                actions={(
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={openPreAuthForm}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary-700 bg-white hover:bg-primary-50 border border-primary-200 rounded-lg">
+                      <HiOutlineDocumentText className="w-4 h-4" /> View Filled Form
+                    </button>
+                    <button type="button" onClick={handleDownloadPreAuth} disabled={preAuthDownloading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-lg disabled:opacity-50">
+                      <HiOutlineDownload className="w-4 h-4" /> {preAuthDownloading ? 'Downloading…' : 'Download Filled Form'}
+                    </button>
+                  </div>
+                )}
+              />
             )}
 
             <DocsSubsection category="admission" pendingKey="admission" uploadLabel="Add Files" overwriteOnUpload />

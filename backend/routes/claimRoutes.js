@@ -6,7 +6,7 @@ const {
   deleteClaim, deleteAllClaims, fixBilledStatus,
   updateStatusHistory, deleteStatusHistory, downloadSettledBackup,
   getRoomTypeValues, getBillParticularsValues, getBillDescriptionValues, getBillRemarksValues, getHospitalFinalBill, upsertHospitalFinalBill, downloadHospitalFinalBillPdf, getNextHospitalBillNumber,
-  listHospitalFinalBills,
+  listHospitalFinalBills, getPreAuthTemplate, downloadPreAuthPdf,
 } = require('../controllers/claimController');
 const { protect, checkPermission } = require('../middleware/auth');
 const claimDocumentUpload = require('../middleware/claimDocumentUpload');
@@ -19,6 +19,8 @@ router.get('/dashboard', checkPermission('dashboard', 'view'), getDashboardStats
 router.get('/process-by-values', checkPermission('claims', 'view'), getClaimProcessByValues);
 // Distinct Room Type values for the Hospital Final Bill's self-learning
 // dropdown. Same "declared before '/:id'" rule as process-by-values above.
+// Which cashless pre-auth form applies to an insurer/TPA pair + its fields.
+router.get('/preauth-template', checkPermission('claims', 'view'), getPreAuthTemplate);
 router.get('/room-type-values', checkPermission('hospital_final_bills', 'view'), getRoomTypeValues);
 // Same self-learning dropdown, for the line items' Particulars/Description
 // columns. Same "declared before '/:id'" rule as process-by-values above.
@@ -58,6 +60,7 @@ router.delete('/:id/documents/:docId', checkPermission('claims', 'delete'), dele
 
 router.get('/:id/hospital-final-bill', checkPermission('hospital_final_bills', 'view'), getHospitalFinalBill);
 router.put('/:id/hospital-final-bill', checkPermission('hospital_final_bills', 'edit'), upsertHospitalFinalBill);
+router.get('/:id/preauth-form/pdf', checkPermission('claims', 'view'), downloadPreAuthPdf);
 router.get('/:id/hospital-final-bill/pdf', checkPermission('hospital_final_bills', 'view'), downloadHospitalFinalBillPdf);
 router.get('/:id/hospital-final-bill/next-number', checkPermission('hospital_final_bills', 'view'), getNextHospitalBillNumber);
 

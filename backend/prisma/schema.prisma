@@ -50,6 +50,8 @@ model Hospital {
   city                String                   @default("")
   state               String                   @default("")
   pincode             String                   @default("")
+  // IRDAI-issued hospital identifier, printed on every cashless pre-auth form.
+  rohiniId            String                   @default("") @map("rohini_id")
   referenceBy         String                   @default("") @map("reference_by")
   referenceId         String?                  @map("reference_id")
   reference           Reference?               @relation(fields: [referenceId], references: [id])
@@ -713,6 +715,13 @@ model InsuranceCompany {
   // type. Shape: [{ claimTypes: ["cashless"], status: "discharge_approved" }].
   // Empty [] = no automation (falls back to the default discharge status).
   statusAutomation Json     @default("[]") @map("status_automation")
+  // Cashless pre-auth form for this insurer (see utils/preauth/templates).
+  // preAuthFormFile: uploaded blank PDF, relative to uploads/ ("" = none, use
+  // the built-in copy if a template matches). preAuthTemplate: pre-fill
+  // mapping id; "" = auto-detect by name, "none" = never pre-fill.
+  preAuthFormFile  String   @default("") @map("pre_auth_form_file")
+  preAuthFormName  String   @default("") @map("pre_auth_form_name")
+  preAuthTemplate  String   @default("") @map("pre_auth_template")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
   claims           Claim[]
@@ -732,6 +741,13 @@ model TPA {
   // type. Shape: [{ claimTypes: ["cashless"], status: "discharge_approved" }].
   // TPA rules take precedence over the insurance company's rules.
   statusAutomation Json     @default("[]") @map("status_automation")
+  // Cashless pre-auth form for this TPA (see utils/preauth/templates).
+  // preAuthFormFile: uploaded blank PDF, relative to uploads/ ("" = none, use
+  // the built-in copy if a template matches). preAuthTemplate: pre-fill
+  // mapping id; "" = auto-detect by name, "none" = never pre-fill.
+  preAuthFormFile  String   @default("") @map("pre_auth_form_file")
+  preAuthFormName  String   @default("") @map("pre_auth_form_name")
+  preAuthTemplate  String   @default("") @map("pre_auth_template")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
   claims           Claim[]
@@ -830,6 +846,10 @@ model Claim {
   treatmentType               String               @default("") @map("treatment_type")
   diagnosis                   String               @default("")
   surgeryName                 String               @default("") @map("surgery_name")
+  // Cashless pre-auth (IRDAI Part-C) answers that have no dedicated column —
+  // flat { fieldKey: value } map. Keys are defined in utils/preauth/fields.js
+  // (common Part-C fields) and each form template's `extraFields`.
+  preAuth                     Json                 @default("{}") @map("pre_auth")
   remarks                     String               @default("")
   rejectedReason              String               @default("") @map("rejected_reason")
   createdById                 String?              @map("created_by_id")

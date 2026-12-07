@@ -14,6 +14,7 @@ import { isValidPhone, onPhoneInput, inputCls } from '../../utils/validators';
 import SearchableSelect from '../../components/ui/SearchableSelect';
 import DateInput from '../../components/ui/DateInput';
 import Loader from '../../components/ui/Loader';
+import PreAuthFields from './PreAuthFields';
 import {
   HiOutlineDocumentText, HiOutlineX, HiOutlineUpload,
   HiOutlineTrash, HiOutlineDownload,
@@ -81,6 +82,7 @@ const ClaimForm = () => {
     dateOfAdmit: new Date().toISOString().slice(0, 10),
     dateOfDischarge: '',
     treatmentType: '', diagnosis: '', surgeryName: '',
+    preAuth: {},
   });
 
   useEffect(() => {
@@ -125,6 +127,7 @@ const ClaimForm = () => {
           treatmentType: data.treatmentType || '',
           diagnosis: data.diagnosis || '',
           surgeryName: data.surgeryName || '',
+          preAuth: data.preAuth && typeof data.preAuth === 'object' ? data.preAuth : {},
         });
         if (data.hospital?._id || data.hospital?.id) {
           setLoadedHospital({ _id: data.hospital._id || data.hospital.id, name: data.hospital.name });
@@ -582,6 +585,16 @@ const ClaimForm = () => {
             )}
           </div>
         </div>
+
+        {/* Cashless pre-auth form details */}
+        {(form.claimType === 'cashless' || form.claimType === 'cashless_anywhere') && (
+          <PreAuthFields
+            insuranceCompany={form.insuranceCompany}
+            tpa={form.tpa}
+            value={form.preAuth}
+            onChange={preAuth => set('preAuth', preAuth)}
+          />
+        )}
 
         {/* Admission Documents */}
         <div className="bg-white rounded-xl border border-gray-200 p-5 mb-6">

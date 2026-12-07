@@ -15,6 +15,9 @@ const amountInWords = require('../utils/amountInWords');
 const { reserveNextHospitalBillNumber, peekNextHospitalBillNumber } = require('../utils/hospitalBillSequence');
 const renderHospitalFinalBillPdf = require('../utils/renderHospitalFinalBillPdf');
 const { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope } = require('../utils/hospitalScope');
+const { PREAUTH_SECTIONS, sanitizePreAuth } = require('../utils/preauth/fields');
+const { pickPreAuthForm, describeTemplate, uploadPath, builtInBytes, layoutMatches } = require('../utils/preauth/templates');
+const renderPreAuthPdf = require('../utils/preauth/renderPreAuthPdf');
 
 // D.O.A is optional. A blank, unparseable, or pre-1970 value is stored as NULL
 // rather than a bogus epoch date (e.g. an Excel blank cell that arrives as
@@ -203,6 +206,7 @@ exports.createClaim = async (req, res) => {
         treatmentType: req.body.treatmentType || '',
         diagnosis: req.body.diagnosis || '',
         surgeryName: req.body.surgeryName || '',
+        preAuth: sanitizePreAuth(req.body.preAuth),
         remarks: req.body.remarks || '',
         rejectedReason: req.body.rejectedReason || '',
         createdById: req.user.id,
@@ -533,6 +537,7 @@ exports.updateClaim = async (req, res) => {
       ? data.isHospitalBillGeneratedByUs
       : claim.isHospitalBillGeneratedByUs;
     if (willBeGeneratedByUs) delete data.hospitalFinalBill;
+    if (req.body.preAuth !== undefined) data.preAuth = sanitizePreAuth(req.body.preAuth);
     if (req.body.insuranceCompany !== undefined) data.insuranceCompanyId = req.body.insuranceCompany || null;
     if (req.body.tpa !== undefined) data.tpaId = req.body.tpa || null;
     if (req.body.isDirectPatient !== undefined) {
@@ -2269,6 +2274,73 @@ exports.downloadHospitalFinalBillPdf = async (req, res) => {
     const buf = await renderHospitalFinalBillPdf(claim, claim.finalBill, claim.hospital);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="hospital-bill-${claim.finalBill.billNoFormatted}.pdf"`);
+    res.send(buf);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// ─── Cashless pre-auth form ───────────────────────────────────────────────────
+// The form comes from the TPA master when a TPA is selected, else from the
+// insurance company master (its uploaded PDF and/or pre-fill template — see
+// utils/preauth/templates). This endpoint takes master ids so the claim form
+// can show the right fields before the claim is saved.
+const PREAUTH_MASTER_SELECT = { name: true, mobile: true, preAuthTemplate: true, preAuthFormFile: true, preAuthFormName: true };
+
+exports.getPreAuthTemplate = async (req, res) => {
+  try {
+    const { insuranceCompany, tpa } = req.query;
+    const [insurer, tpaRow] = await Promise.all([
+      insuranceCompany ? prisma.insuranceCompany.findUnique({ where: { id: String(insuranceCompany) }, select: PREAUTH_MASTER_SELECT }) : null,
+      tpa ? prisma.tPA.findUnique({ where: { id: String(tpa) }, select: PREAUTH_MASTER_SELECT }) : null,
+    ]);
+    const form = pickPreAuthForm({ insurer, tpa: tpaRow });
+    res.json({
+      sections: PREAUTH_SECTIONS,
+      template: describeTemplate(form.template),
+      // A blank PDF is on file but there's no pre-fill mapping for it yet.
+      blankOnly: !form.template && !!form.upload,
+      payerKind: tpaRow ? 'tpa' : 'insurer',
+      payerName: tpaRow?.name || insurer?.name || '',
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+exports.downloadPreAuthPdf = async (req, res) => {
+  try {
+    const claim = await prisma.claim.findUnique({
+      where: { id: req.params.id },
+      include: {
+        hospital: { include: { doctors: true } },
+        insuranceCompany: { select: PREAUTH_MASTER_SELECT },
+        tpa: { select: PREAUTH_MASTER_SELECT },
+      },
+    });
+    if (!claim) return res.status(404).json({ message: 'Claim not found' });
+    if (await claimOutOfScope(req.user, claim)) {
+      return res.status(403).json({ message: "You can only view your own hospital's claims" });
+    }
+    const { template, upload } = pickPreAuthForm({ insurer: claim.insuranceCompany, tpa: claim.tpa });
+    const uploaded = upload && fs.existsSync(uploadPath(upload.file)) ? fs.readFileSync(uploadPath(upload.file)) : null;
+    if (!template && !uploaded) {
+      const payer = claim.tpa ? `TPA "${claim.tpa.name}"` : `insurer "${claim.insuranceCompany?.name || '-'}"`;
+      return res.status(404).json({ message: `No pre-auth form is set up for ${payer} yet` });
+    }
+
+    // Pre-fill onto the uploaded PDF only when it has the mapped layout;
+    // with no mapping at all, hand back the uploaded blank form as-is.
+    let buf;
+    if (template) {
+      const base = uploaded && await layoutMatches(uploaded, template) ? uploaded : builtInBytes(template);
+      buf = await renderPreAuthPdf(claim, template, base);
+    } else {
+      buf = uploaded;
+    }
+    const safeName = (claim.patientName || 'patient').replace(/[^\w.-]+/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="preauth-${safeName}.pdf"`);
     res.send(buf);
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });

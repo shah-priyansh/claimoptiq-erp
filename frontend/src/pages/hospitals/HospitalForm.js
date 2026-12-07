@@ -113,7 +113,7 @@ const HospitalForm = () => {
 
   const [form, setForm] = useState(() => ({
     name: '', invoiceName: '', contact: '', email: '', phone: '', address: '',
-    city: '', state: '', pincode: '', referenceBy: '', referenceId: '',
+    city: '', state: '', pincode: '', rohiniId: '', referenceBy: '', referenceId: '',
     parentHospitalId: '',
     hospitalBillStartNo: '',
     isActive: true,
@@ -181,6 +181,7 @@ const HospitalForm = () => {
         setForm({
           ...data,
           invoiceName: data.invoiceName || '',
+          rohiniId: data.rohiniId || '',
           referenceId: data.referenceId || data.reference?._id || '',
           parentHospitalId: data.parentHospitalId || '',
           isActive: data.isActive !== false,
@@ -582,6 +583,12 @@ const HospitalForm = () => {
                 inputMode="numeric" maxLength={6}
                 className={inputCls(!!errors.pincode)} placeholder="e.g. 395001" />
               {errors.pincode && <p className="text-xs text-red-500 mt-1">{errors.pincode}</p>}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Rohini ID <span className="text-gray-400 font-normal">(printed on pre-auth forms)</span></label>
+              <input name="rohiniId" value={form.rohiniId} onChange={handleChange}
+                placeholder="e.g. 8900080123456"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Final Bill Number Start</label>

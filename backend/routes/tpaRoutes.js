@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/tpaController');
 const { protect, checkPermission, checkAnyPermission } = require('../middleware/auth');
+const preAuthFormUpload = require('../middleware/preAuthFormUpload');
 
 router.use(protect);
 
@@ -31,6 +32,18 @@ router.put('/bulk-status-automation', checkPermission('tpa', 'edit'), ctrl.bulkS
 // Merge a duplicate TPA into another (reassigns claims, then deletes the
 // source). Declared before '/:id'. Deletes a master, so gated on tpa:delete.
 router.post('/merge', checkPermission('tpa', 'delete'), ctrl.merge);
+
+// Cashless pre-auth form: pinnable pre-fill templates (before '/:id'), the
+// blank PDF itself, upload/replace/remove, and the pinned template.
+const uploadForm = (req, res, next) => preAuthFormUpload.single('file')(req, res, (err) => (
+  err ? res.status(400).json({ message: err.message }) : next()
+));
+router.get('/preauth-templates', checkPermission('tpa', 'view'), ctrl.preAuthForm.listTemplates);
+router.route('/:id/preauth-form')
+  .get(checkPermission('tpa', 'view'), ctrl.preAuthForm.download)
+  .post(checkPermission('tpa', 'edit'), uploadForm, ctrl.preAuthForm.upload)
+  .delete(checkPermission('tpa', 'edit'), ctrl.preAuthForm.removeUpload);
+router.put('/:id/preauth-template', checkPermission('tpa', 'edit'), ctrl.preAuthForm.setTemplate);
 
 router.route('/:id')
   .put(checkPermission('tpa', 'edit'), ctrl.update)

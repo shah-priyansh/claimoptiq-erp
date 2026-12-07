@@ -30,6 +30,8 @@ npm-debug.log*
 *.xlsx
 *.pdf
 !README.md
+# Blank cashless pre-auth forms shipped with the app (utils/preauth)
+!backend/assets/preauth-forms/**/*.pdf
 
 # Superpowers brainstorm/scratch
 .superpowers/
