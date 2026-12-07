@@ -892,3 +892,8 @@ const renderInvoicePdf = async (invoice, hospital, template = {}, opts = {}) => 
 };
 
 module.exports = renderInvoicePdf;
+// Shared with renderStatementPdf so both documents look alike.
+module.exports.COLORS = COLORS;
+module.exports.formatINR = formatINR;
+module.exports.formatDate = formatDate;
+module.exports.fetchBuffer = fetchBuffer;

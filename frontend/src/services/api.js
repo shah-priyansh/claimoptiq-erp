@@ -153,6 +153,12 @@ export const invoicePdfUrl     = (id) => `${API.defaults.baseURL}/invoices/${id}
 export const bulkInvoicePdfAPI = (invoiceIds) => API.post('/invoices/bulk-pdf', { invoiceIds }, { responseType: 'blob' });
 export const getInvoicePdfBlobAPI = (id) => API.get(`/invoices/${id}/pdf`, { responseType: 'blob' });
 
+// WhatsApp Cloud API payment reminders (approved template, sent server-side).
+export const getWhatsAppReminderAPI  = (invoiceId) => API.get(`/whatsapp/reminder/${invoiceId}`);
+export const sendWhatsAppReminderAPI = (invoiceId, phone) => API.post(`/whatsapp/reminder/${invoiceId}`, { phone });
+export const whatsAppStatementPdfUrl = (invoiceId) =>
+  `${API.defaults.baseURL}/whatsapp/reminder/${invoiceId}/statement.pdf?token=${encodeURIComponent(localStorage.getItem('token') || '')}`;
+
 // Fetches the invoice PDF *with the JWT* (the protected endpoint rejects a
 // plain <a target="_blank"> because the new tab doesn't send the
 // Authorization header) and triggers a download with the caller-supplied
