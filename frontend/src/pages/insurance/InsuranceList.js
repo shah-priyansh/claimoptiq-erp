@@ -4,12 +4,13 @@ import { getInsuranceAPI, createInsuranceAPI, updateInsuranceAPI, deleteInsuranc
 import { useConfirm } from '../../context/ConfirmContext';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
-import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineUpload, HiOutlineLightningBolt, HiOutlineX } from 'react-icons/hi';
+import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineUpload, HiOutlineLightningBolt, HiOutlineX, HiOutlineDocumentText } from 'react-icons/hi';
 import MasterContactFormModal from '../../components/common/MasterContactFormModal';
 import BulkStatusAutomationModal from '../../components/common/BulkStatusAutomationModal';
 import StatusAutomationBadges from '../../components/common/StatusAutomationBadges';
 import MasterImportModal from '../../components/master/MasterImportModal';
 import PaginationBar from '../../components/ui/PaginationBar';
+import { PreAuthFormBadge, PreAuthFormModal } from '../../components/common/PreAuthFormManager';
 
 const INSURANCE_IMPORT_CONFIG = {
   title: 'Import Insurance Companies',
@@ -45,6 +46,8 @@ const InsuranceList = () => {
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [applying, setApplying] = useState(false);
+  // Company whose cashless pre-auth form is being viewed / managed.
+  const [formItem, setFormItem] = useState(null);
 
   const total = items.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -191,14 +194,15 @@ const InsuranceList = () => {
                 <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase">Mobile</th>
                 <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase">Email</th>
                 <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase">Address</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase">Pre-Auth Form</th>
                 <th className="text-right py-3 px-4 text-xs font-semibold text-gray-500 uppercase">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
-                <tr><td colSpan={canEdit ? 8 : 7} className="py-8"><Loader label="Loading…" /></td></tr>
+                <tr><td colSpan={canEdit ? 9 : 8} className="py-8"><Loader label="Loading…" /></td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={canEdit ? 8 : 7} className="py-8 text-center text-gray-400">No insurance companies added yet</td></tr>
+                <tr><td colSpan={canEdit ? 9 : 8} className="py-8 text-center text-gray-400">No insurance companies added yet</td></tr>
               ) : visibleItems.map((item, idx) => (
                 <tr key={item._id} className={`hover:bg-gray-50 ${selectedIds.includes(item._id) ? 'bg-primary-50/50' : ''}`}>
                   {canEdit && (
@@ -220,8 +224,15 @@ const InsuranceList = () => {
                   <td className="py-3 px-4 text-sm text-gray-600">{item.mobile || '-'}</td>
                   <td className="py-3 px-4 text-sm text-gray-600">{item.email || '-'}</td>
                   <td className="py-3 px-4 text-sm text-gray-600 max-w-xs truncate" title={item.address || ''}>{item.address || '-'}</td>
+                  <td className="py-3 px-4">
+                    <PreAuthFormBadge form={item.preAuthForm} onClick={() => setFormItem(item)} />
+                  </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => setFormItem(item)} title="Cashless pre-auth form"
+                        className="p-2 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg">
+                        <HiOutlineDocumentText className="w-4 h-4" />
+                      </button>
                       {canEdit && (
                         <button onClick={() => setModal({ open: true, item })}
                           className="p-2 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg">
@@ -278,6 +289,15 @@ const InsuranceList = () => {
         applying={applying}
         onClose={() => setBulkOpen(false)}
         onApply={handleBulkApply}
+      />
+
+      <PreAuthFormModal
+        open={!!formItem}
+        base="/insurance"
+        item={formItem}
+        canEdit={canEdit}
+        onClose={() => setFormItem(null)}
+        onChanged={(id, preAuthForm) => setItems(prev => prev.map(i => (i._id === id ? { ...i, preAuthForm } : i)))}
       />
     </div>
   );

@@ -1,6 +1,10 @@
 const prisma = require('../config/prisma');
 const { toResponse } = require('../utils/toResponse');
 const { sanitizeStatusAutomation, parseStatusAutomationCell } = require('../utils/statusAutomation');
+const { makePreAuthFormHandlers } = require('./preAuthFormController');
+
+const preAuthForm = makePreAuthFormHandlers('insurer');
+exports.preAuthForm = preAuthForm;
 
 const pickFields = (body) => {
   const data = {};
@@ -40,7 +44,7 @@ exports.getAll = async (req, res) => {
       where,
       orderBy: { name: 'asc' },
     });
-    res.json(toResponse(items));
+    res.json(toResponse(preAuthForm.annotate(items)));
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
