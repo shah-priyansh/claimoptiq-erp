@@ -33,7 +33,8 @@ router.get('/hospital-final-bills', checkPermission('hospital_final_bills', 'vie
 router.get('/export', checkPermission('claims', 'export'), exportClaims);
 // ZIP of all settled/billed claims' documents, arranged into the FCC filing tree.
 // Hit via a browser download link, so `protect` accepts the JWT via ?token=.
-router.get('/settled-backup', checkPermission('claims', 'export'), downloadSettledBackup);
+// Gated on its own claims_backup permission, not claims:export.
+router.get('/settled-backup', checkPermission('claims_backup', 'view'), downloadSettledBackup);
 router.post('/import', checkPermission('claims', 'create'), importClaims);
 
 router.route('/')

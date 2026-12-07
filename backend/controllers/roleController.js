@@ -10,6 +10,10 @@ exports.getModules = async (req, res) => {
       { key: 'dashboard', label: 'Dashboard', actions: ['view'] },
       { key: 'claims', label: 'Claims', actions: ['view', 'create', 'edit', 'delete', 'export'] },
       { key: 'hospital_final_bills', label: 'Hospital Final Bills', actions: ['view', 'edit'] },
+      // Claims list "Backup" button (ZIP of every claim's documents). Separate
+      // from claims:export so a role can export the claims sheet without
+      // being able to bulk-download all documents.
+      { key: 'claims_backup', label: 'Claims Documents Backup', actions: ['view'] },
       { key: 'hospitals', label: 'Hospitals', actions: ['view', 'create', 'edit', 'delete'] },
       { key: 'insurance', label: 'Insurance Companies', actions: ['view', 'create', 'edit', 'delete'] },
       { key: 'tpa', label: 'TPA', actions: ['view', 'create', 'edit', 'delete'] },

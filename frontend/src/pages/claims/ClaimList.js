@@ -1306,7 +1306,7 @@ const ClaimList = () => {
               )}
             </div>
           )}
-          {!isHospitalUser && can('claims', 'export') && (
+          {!isHospitalUser && can('claims_backup', 'view') && (
             <div className="relative" ref={backupMenuRef}>
               <button
                 onClick={() => setBackupMenuOpen(o => !o)}
