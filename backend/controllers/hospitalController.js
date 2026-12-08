@@ -59,7 +59,7 @@ const hospitalListInclude = {
 // dropdown — stripping them here made the claim form think every hospital
 // had zero doctors.
 const hospitalDropdownSelect = {
-  id: true, name: true, invoiceName: true, isActive: true, isDirect: true, referenceBy: true,
+  id: true, name: true, invoiceName: true, isActive: true, isDirect: true, referenceBy: true, waReminderEnabled: true, waSettlementEnabled: true,
   // Parent link so the frontend can badge branches, scope the invoice claim
   // pool, and guard the parent picker (a branch can't be someone's parent).
   parentHospitalId: true,
@@ -132,6 +132,9 @@ const buildHospitalData = async (body) => {
   // anything else). Left untouched when the caller doesn't send it (e.g. the
   // CSV import flow only ever supplies contact fields) so re-importing a
   // hospital never silently wipes its configured bill-start number.
+  // Only touched when sent, so CSV import never flips it.
+  if (body.waReminderEnabled !== undefined) data.waReminderEnabled = !!body.waReminderEnabled;
+  if (body.waSettlementEnabled !== undefined) data.waSettlementEnabled = !!body.waSettlementEnabled;
   if (body.hospitalBillStartNo !== undefined) {
     data.hospitalBillStartNo = /^\d*$/.test(body.hospitalBillStartNo) ? body.hospitalBillStartNo : '';
   }

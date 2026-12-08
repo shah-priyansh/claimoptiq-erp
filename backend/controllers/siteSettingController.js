@@ -58,6 +58,17 @@ const DEFAULTS = {
   // EVERY open invoice for that invoice's party (not just the one clicked), so
   // a hospital with several pending invoices gets one reminder with a
   // party-wise total instead of one message per invoice.
+  // Automatic WhatsApp payment reminders (fcc_payment_reminder template, see
+  // services/autoReminder.js). Off by default. time = HH:MM in IST; days =
+  // comma-separated offsets from each invoice's due date (-1 = one day before,
+  // 0 = on the due date, 3 = three days after). Hospitals with
+  // waReminderEnabled = false are skipped.
+  wa_auto_reminder_enabled: 'false',
+  wa_auto_reminder_time:    '10:00',
+  wa_auto_reminder_days:    '-1,3,5',
+  // Automatic WhatsApp settlement message (fcc_claim_settlement, settlement
+  // letter attached), sent from the claim save — see services/autoSettlement.js.
+  wa_auto_settlement_enabled: 'false',
   invoice_reminder_message:
     'Dear {{hospitalName}} Team,\n\nThis is a gentle reminder that the following invoices remain outstanding for payment:\n\n{{invoiceListBlock}}\n\nThe total outstanding balance is {{totalOutstanding}}.\n\nWe kindly request that you process this payment at your earliest convenience. If the payment has already been sent, please disregard this message or share the transaction details with us so we can update our records.\n\nThank you for your prompt attention to this matter.\n\nSincerely,\n\n{{companyName}}\n📞 {{companyPhone}}',
 };

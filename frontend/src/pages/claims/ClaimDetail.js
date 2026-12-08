@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { getClaimAPI, updateClaimAPI, updateClaimStatusHistoryAPI, deleteClaimStatusHistoryAPI, uploadDocumentsAPI, deleteDocumentAPI, getClaimStatusesAPI, getClaimDocumentTypesAPI, getHospitalsAPI, getInsuranceAPI, getTPAAPI, getClaimProcessByValuesAPI, getClaimDocFileURL, getHospitalFinalBillPdfURL, previewPreAuthPdf, downloadPreAuthPdf } from '../../services/api';
 import PreAuthFields from './PreAuthFields';
+import { WhatsAppSendPanel } from '../../components/common/WhatsAppSend';
 import HospitalFinalBillModal from './HospitalFinalBillModal';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -1859,6 +1860,15 @@ const ClaimDetail = () => {
 
             <DocsSubsection category="settlement_proof" pendingKey="settlement_proof" uploadLabel="Add Files" />
             <SaveFooter onSave={handleSaveSettlement} label="Save Settlement" />
+            {!isHospitalUser && !user?.referenceId && ['settled', 'billed'].includes(claim.status) && (
+              <div className="mt-4 pt-4 border-t border-gray-100">
+                <h4 className="text-sm font-semibold text-gray-700 mb-1">Send settlement on WhatsApp</h4>
+                <p className="text-xs text-gray-500 mb-2">
+                  Sends the settlement details to the hospital with the uploaded settlement proof attached as one PDF. Save the settlement first. If automatic settlement messages are on, it is sent by itself when the claim is settled and the letter is uploaded.
+                </p>
+                <WhatsAppSendPanel key={`${claim.updatedAt}-${(claim.documents || []).length}`} kind="settlement" id={claim._id || claim.id} />
+              </div>
+            )}
           </div>
         )}
 

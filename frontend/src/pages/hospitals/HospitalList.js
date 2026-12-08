@@ -6,7 +6,8 @@ import { getHospitalsAPI, setHospitalStatusAPI, deleteHospitalAPI, deleteAllHosp
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { toast } from 'react-toastify';
-import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineSearch, HiOutlineOfficeBuilding, HiOutlineUpload } from 'react-icons/hi';
+import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineSearch, HiOutlineOfficeBuilding, HiOutlineUpload, HiOutlineChatAlt2 } from 'react-icons/hi';
+import WhatsAppSendModal from '../../components/common/WhatsAppSend';
 import MasterImportModal from '../../components/master/MasterImportModal';
 import PaginationBar from '../../components/ui/PaginationBar';
 import usePersistedFilters from '../../hooks/usePersistedFilters';
@@ -33,7 +34,9 @@ const HOSPITAL_IMPORT_CONFIG = {
 
 const HospitalList = () => {
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const canSendReport = can('claims', 'view') && !user?.hospital && !user?.referenceId;
+  const [reportFor, setReportFor] = useState(null);
   const confirm = useConfirm();
   const [hospitals, setHospitals] = useState([]);
   // Search resets on remount by design — the operator hits "Hospitals" expecting
@@ -325,6 +328,15 @@ const HospitalList = () => {
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                        {canSendReport && (
+                          <button
+                            onClick={() => setReportFor(h)}
+                            title="Send monthly settlement report on WhatsApp"
+                            className="p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg"
+                          >
+                            <HiOutlineChatAlt2 className="w-4 h-4" />
+                          </button>
+                        )}
                         {can('hospitals', 'edit') && (
                           <button
                             onClick={() => navigate(`/hospitals/${h._id}/edit`)}
@@ -412,6 +424,8 @@ const HospitalList = () => {
         </div>,
         document.body
       )}
+      <WhatsAppSendModal open={!!reportFor} kind="report" id={reportFor?._id}
+        title={`Monthly Settlement Report · ${reportFor?.name || ''}`} onClose={() => setReportFor(null)} />
     </div>
   );
 };

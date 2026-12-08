@@ -118,6 +118,8 @@ const HospitalForm = () => {
     hospitalBillStartNo: '',
     isActive: true,
     isDirect: false,
+    waReminderEnabled: true,
+    waSettlementEnabled: true,
     doctors: [],
     // New hospital: seed exactly one base (current-rate) version. Existing
     // hospitals replace this in the getHospitalAPI load below.
@@ -186,6 +188,8 @@ const HospitalForm = () => {
           parentHospitalId: data.parentHospitalId || '',
           isActive: data.isActive !== false,
           isDirect: !!data.isDirect,
+          waReminderEnabled: data.waReminderEnabled !== false,
+          waSettlementEnabled: data.waSettlementEnabled !== false,
           rateVersions,
         });
         const base = rateVersions.find((v) => v.effectiveFromMonth === null) || rateVersions[0];
@@ -432,6 +436,38 @@ const HospitalForm = () => {
                   <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${form.isDirect ? 'translate-x-5' : 'translate-x-0.5'}`} />
                 </button>
                 {form.isDirect && <span className="text-xs font-semibold text-indigo-700">Direct</span>}
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none"
+                title="Automatic WhatsApp settlement message with the settlement letter (switch in Settings → Payment Reminder)">
+                <span className="text-sm font-medium text-gray-700">Auto settlement WhatsApp</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.waSettlementEnabled}
+                  onClick={() => setForm(f => ({ ...f, waSettlementEnabled: !f.waSettlementEnabled }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.waSettlementEnabled ? 'bg-green-500' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${form.waSettlementEnabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                </button>
+                <span className={`text-xs font-semibold ${form.waSettlementEnabled ? 'text-green-700' : 'text-gray-500'}`}>
+                  {form.waSettlementEnabled ? 'On' : 'Off'}
+                </span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none"
+                title="Automatic WhatsApp payment reminders (schedule in Settings → Payment Reminder)">
+                <span className="text-sm font-medium text-gray-700">Auto WhatsApp reminders</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.waReminderEnabled}
+                  onClick={() => setForm(f => ({ ...f, waReminderEnabled: !f.waReminderEnabled }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.waReminderEnabled ? 'bg-green-500' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${form.waReminderEnabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                </button>
+                <span className={`text-xs font-semibold ${form.waReminderEnabled ? 'text-green-700' : 'text-gray-500'}`}>
+                  {form.waReminderEnabled ? 'On' : 'Off'}
+                </span>
               </label>
               <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                 <span className="text-sm font-medium text-gray-700">Status</span>

@@ -2475,6 +2475,15 @@ const attachPreviousPendingBills = async (buf, priorBills) => {
   return Buffer.from(await merged.save());
 };
 
+// The exact PDF the "Download" button gives (this bill + any older unpaid
+// bills appended). Also attached to the WhatsApp "invoice generated" message.
+exports.buildInvoicePdf = async (invoiceId) => {
+  const result = await renderOneInvoicePdf(invoiceId);
+  if (!result) return null;
+  const buf = await attachPreviousPendingBills(result.buf, result.priorBills);
+  return { invoice: result.invoice, buf, filename: buildInvoiceDownloadName(result.invoice) };
+};
+
 exports.pdf = async (req, res) => {
   try {
     const result = await renderOneInvoicePdf(req.params.id);

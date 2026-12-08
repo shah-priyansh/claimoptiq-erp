@@ -9,6 +9,7 @@ const { loadServiceClaimTypesMap, attachClaimTypes } = require('../utils/billing
 const { resolveClaimFilePrice } = require('../utils/rateVersions');
 const { streamFileToResponse, resolveFileStream } = require('../services/fileRetrieval');
 const backupService = require('../services/backupService');
+const autoSettlement = require('../services/autoSettlement');
 const { loadConfig: loadBackupConfig } = require('../utils/backupConfig');
 const fccPath = require('../utils/fccBackupPath');
 const amountInWords = require('../utils/amountInWords');
@@ -574,6 +575,7 @@ exports.updateClaim = async (req, res) => {
     // global enable + on-settled toggle + disk-pressure gate inside runBackup).
     if (statusChanged && updated.status === 'settled') {
       maybeBackupSettledClaims(updated.id, req.user.id);
+      autoSettlement.trigger(updated.id);
     }
 
     res.json(toResponse(updated));
@@ -709,6 +711,9 @@ exports.uploadDocuments = async (req, res) => {
     });
 
     await prisma.claim.update({ where: { id: req.params.id }, data: { updatedById: req.user.id } });
+
+    // Settlement letter just uploaded on a settled claim → WhatsApp it.
+    if (category === 'settlement_proof') autoSettlement.trigger(req.params.id);
 
     const updated = await prisma.claim.findUnique({
       where: { id: req.params.id },
@@ -902,6 +907,7 @@ exports.bulkUpdateStatus = async (req, res) => {
       });
       if (status === 'settled') {
         maybeBackupSettledClaims({ in: claimsToUpdate.map(c => c.id) }, req.user.id);
+        autoSettlement.trigger(claimsToUpdate.map(c => c.id));
       }
     }
     invalidateDashboardCache();

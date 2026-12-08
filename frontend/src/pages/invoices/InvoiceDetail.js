@@ -18,6 +18,7 @@ import SearchableSelect from '../../components/ui/SearchableSelect';
 import AmountInput from '../../components/AmountInput';
 import CashBankFormModal from '../cashbank/CashBankFormModal';
 import ReminderModal from './ReminderModal';
+import WhatsAppSendModal from '../../components/common/WhatsAppSend';
 import { formatDate as _formatDate, round2 } from '../../utils/format';
 import { isInvoiceOverdue } from '../../utils/invoice';
 
@@ -89,6 +90,7 @@ const InvoiceDetail = () => {
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
   // Controls the "Copy Reminder" modal for an overdue invoice.
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [waInvoiceOpen, setWaInvoiceOpen] = useState(false);
   const [bankAccounts, setBankAccounts] = useState([]);
   const [loadingBankAccounts, setLoadingBankAccounts] = useState(true);
   // Master list of billing service names — powers the line-item description
@@ -476,6 +478,12 @@ const InvoiceDetail = () => {
               </>
             )}
           </button>
+          {!isDraft && !isVoid && canEdit && (
+            <button type="button" onClick={() => setWaInvoiceOpen(true)}
+              className="flex items-center gap-2 bg-white border border-green-600 text-green-700 hover:bg-green-50 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors">
+              <HiOutlineChatAlt2 className="w-4 h-4" /> Send on WhatsApp
+            </button>
+          )}
           {!isVoid && canEdit && (
             <button onClick={saveDraft} disabled={saving}
               className="flex items-center gap-2 bg-white border border-primary-600 text-primary-700 hover:bg-primary-50 disabled:opacity-50 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors">
@@ -1112,6 +1120,8 @@ const InvoiceDetail = () => {
       />
 
       <ReminderModal open={reminderOpen} invoice={invoice} onClose={() => setReminderOpen(false)} />
+      <WhatsAppSendModal open={waInvoiceOpen} kind="invoice" id={invoice._id || invoice.id}
+        title="Send Invoice on WhatsApp" onClose={() => setWaInvoiceOpen(false)} />
     </div>
   );
 };

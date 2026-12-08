@@ -3,6 +3,7 @@ import { getPublicStatsAPI, updateSiteSettingsAPI, uploadInvoiceLogoAPI, getTdsR
 import { toast } from 'react-toastify';
 import SearchableSelect from '../../components/ui/SearchableSelect';
 import BankAccountsSection from './BankAccountsSection';
+import AutoReminderSection, { AutoSettlementSection } from './AutoReminderSection';
 import { buildPartyReminderMessage } from '../../utils/invoice';
 
 const STATIC_BASE = (process.env.REACT_APP_API_URL || 'http://localhost:5001/api').replace(/\/api\/?$/, '');
@@ -51,6 +52,10 @@ const SiteSettings = () => {
     invoice_number_prefix: 'FCC',
     invoice_default_tds_rate_id: '',
     invoice_reminder_message: '',
+    wa_auto_reminder_enabled: 'false',
+    wa_auto_reminder_time: '10:00',
+    wa_auto_reminder_days: '-1,3,5',
+    wa_auto_settlement_enabled: 'false',
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -316,11 +321,18 @@ const SiteSettings = () => {
         )}
 
         {tab === 'reminder' && (
+          <>
+            <AutoReminderSection form={form} setForm={setForm} inputCls={inputCls} />
+            <AutoSettlementSection form={form} setForm={setForm} />
+          </>
+        )}
+
+        {tab === 'reminder' && (
           <div className="bg-white rounded-xl border border-gray-200 p-6 max-w-3xl">
             <h2 className="text-base font-semibold text-gray-700 mb-1">Payment Reminder Message</h2>
             <p className="text-xs text-gray-500 mb-4">
               Shown when an operator clicks "Copy Reminder" on an overdue invoice (Invoices list or an invoice's detail page).
-              They copy the filled-in text and paste it into WhatsApp themselves — nothing is sent automatically from here.
+              They copy the filled-in text and paste it into WhatsApp themselves. (Automatic and "Send on WhatsApp" messages use Meta's approved template instead.)
             </p>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>

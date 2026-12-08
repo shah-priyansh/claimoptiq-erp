@@ -94,6 +94,10 @@ async function main() {
   setInterval(() => {
     prisma.$queryRaw`SELECT 1`.catch(() => {});
   }, 4 * 60 * 1000).unref();
+  // Scheduled WhatsApp payment reminders (Settings → Payment Reminder).
+  try { require('./services/autoReminder').init(); } catch (err) {
+    console.warn('[wa-reminder] scheduler init failed:', err.message);
+  }
   // Backup scheduler: clear stale runs + arm cron (non-fatal if it fails).
   require('./services/backupScheduler').init().catch((err) => {
     console.warn('[backup] scheduler init failed:', err.message);

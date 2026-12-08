@@ -6,9 +6,8 @@
 //   WHATSAPP_APP_SECRET        Meta app secret, used to check webhook signatures
 //   WHATSAPP_VERIFY_TOKEN      any string; must match the one typed in the Meta dashboard
 //   WHATSAPP_API_VERSION       Graph API version (default v23.0)
-//   WHATSAPP_REMINDER_TEMPLATE approved template name (default payment_reminder_v2:
-//                              DOCUMENT header + 5 body variables)
-//   WHATSAPP_REMINDER_LANG     template language code (default en)
+//   WHATSAPP_TEMPLATE_LANG     template language code (default en)
+// Template names + bodies: services/whatsappTemplates.js
 const crypto = require('crypto');
 
 const cfg = () => ({
@@ -17,8 +16,8 @@ const cfg = () => ({
   appSecret: process.env.WHATSAPP_APP_SECRET || '',
   verifyToken: process.env.WHATSAPP_VERIFY_TOKEN || '',
   version: process.env.WHATSAPP_API_VERSION || 'v23.0',
-  reminderTemplate: process.env.WHATSAPP_REMINDER_TEMPLATE || 'payment_reminder_v2',
-  reminderLang: process.env.WHATSAPP_REMINDER_LANG || 'en',
+  // Template names live in services/whatsappTemplates.js; all are English.
+  lang: process.env.WHATSAPP_TEMPLATE_LANG || 'en',
 });
 
 const isConfigured = () => {

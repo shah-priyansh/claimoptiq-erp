@@ -66,6 +66,12 @@ model Hospital {
   // blank value starts at "1" with no padding. See hospitalBillSequence.js.
   hospitalBillStartNo String                   @default("") @map("hospital_bill_start_no")
   isActive            Boolean                  @default(true) @map("is_active")
+  // Automatic WhatsApp payment reminders (schedule set in Settings → Payment
+  // Reminder). Turn off to never auto-remind this hospital; manual sends still work.
+  waReminderEnabled   Boolean                  @default(true) @map("wa_reminder_enabled")
+  // Automatic WhatsApp settlement message (settlement letter attached) when a
+  // claim of this hospital is settled. Global switch in Settings.
+  waSettlementEnabled Boolean                  @default(true) @map("wa_settlement_enabled")
   // Flags a hospital as "direct" — shown as a Direct label wherever it appears.
   isDirect            Boolean                  @default(false) @map("is_direct")
   // Optional one-level branch hierarchy. A hospital with parentHospitalId set is
@@ -1327,6 +1333,15 @@ model WhatsAppMessage {
   phone       String
   partyId     String?   @map("party_id")
   invoiceId   String?   @map("invoice_id")
+  claimId     String?   @map("claim_id")
+  hospitalId  String?   @map("hospital_id")
+  // reminder | invoice | settlement | report (see whatsappController KINDS)
+  kind        String    @default("")
+  // manual | auto (scheduled payment reminder)
+  trigger     String    @default("manual")
+  // Set on scheduled sends so a reminder can't go out twice for the same
+  // party + day, even if the job runs again or on two instances.
+  dedupeKey   String?   @unique @map("dedupe_key")
   template    String    @default("")
   body        String    @default("")
   status      String    @default("pending")
@@ -1337,5 +1352,7 @@ model WhatsAppMessage {
 
   @@index([partyId])
   @@index([invoiceId])
+  @@index([claimId])
+  @@index([hospitalId])
   @@map("whatsapp_messages")
 }
