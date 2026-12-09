@@ -13,7 +13,7 @@
 //          one character per printed box; an array of segments continues the
 //          value onto the next row. Values longer than all boxes fall back to
 //          shrunk plain text across the first segment.
-const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
+const { PDFDocument, PDFDict, PDFName, StandardFonts, rgb } = require('pdf-lib');
 const { buildPreAuthValues } = require('./values');
 
 const INK = rgb(0.05, 0.1, 0.4);
@@ -30,10 +30,19 @@ const ymdParts = (s) => {
 const FORMATS = {
   dmy: (v) => { const p = ymdParts(v); return p ? `${p.d}/${p.m}/${p.y}` : ''; },
   dmyDigits: (v) => { const p = ymdParts(v); return p ? `${p.d}${p.m}${p.y}` : ''; },
+  // Two-digit-year date boxes (D D M M Y Y).
+  dmyShortDigits: (v) => { const p = ymdParts(v); return p ? `${p.d}${p.m}${p.y.slice(2)}` : ''; },
   hhmm: (v) => String(v || '').replace(/[^\d]/g, '').slice(0, 4),
+  // Single parts, for forms that print _DD_ _MM_ _YYYY_ / _HH_ _MM_ as separate blanks.
+  dd: (v) => (ymdParts(v)?.d || ''),
+  mm: (v) => (ymdParts(v)?.m || ''),
+  yyyy: (v) => (ymdParts(v)?.y || ''),
+  hh: (v) => (/^(\d{1,2}):/.exec(String(v || ''))?.[1] || ''),
+  min: (v) => (/:(\d{2})/.exec(String(v || ''))?.[1] || ''),
   // "YYYY-MM" month-year (chronic illness since) -> "MM/YYYY" or "MMYY".
   my: (v) => { const m = /^(\d{4})-(\d{2})/.exec(String(v || '')); return m ? `${m[2]}/${m[1]}` : String(v || ''); },
   mmyy: (v) => { const m = /^(\d{4})-(\d{2})/.exec(String(v || '')); return m ? `${m[2]}${m[1].slice(2)}` : ''; },
+  myDigits: (v) => { const m = /^(\d{4})-(\d{2})/.exec(String(v || '')); return m ? `${m[2]}${m[1]}` : ''; },
   money: (v) => {
     const n = Number(String(v || '').replace(/[^\d.]/g, ''));
     return n ? Math.round(n).toLocaleString('en-IN') : '';
@@ -133,12 +142,15 @@ const drawCells = (page, font, pl, text) => {
     const s0 = segs[0];
     const rowW = s0.pitch * (s0.n - 1) + (s0.cw || s0.pitch);
     whiteOut(page, [s0.x + 0.8, s0.top + 0.8, rowW - 1.6, s0.h - 1.6]);
-    drawText(page, font, { x: s0.x + 2, y: s0.top + s0.h - 3.5, w: rowW - 4 }, text);
+    // Cap the size to the box height so small boxes don't spill into the row above.
+    const size = Math.min(pl.size || DEFAULT_SIZE, s0.h * 0.78);
+    drawText(page, font, { x: s0.x + 2, y: s0.top + s0.h - (s0.h - size * 0.7) / 2, w: rowW - 4, size }, text);
     return;
   }
   let chars = text.split('');
   if (pl.align === 'right') chars = Array(capacity - chars.length).fill(' ').concat(chars);
-  const size = Math.min(pl.size || DEFAULT_SIZE, segs[0].h - 2);
+  // A row may set its own size (tiny cells); otherwise fit the box height.
+  const size = segs[0].size || Math.min(pl.size || DEFAULT_SIZE, segs[0].h - 2);
   let i = 0;
   for (const s of segs) {
     const cellW = s.cw || s.pitch;
@@ -164,6 +176,22 @@ const renderPreAuthPdf = async (claim, template, pdfBytes) => {
   const base = buildPreAuthValues(claim);
   const vals = template.derive ? { ...base, ...template.derive(base) } : base;
   const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+  // Some supplied PDFs carry leftover fill-in fields (e.g. a stray "0" in a
+  // total); viewers draw those above page content, over the stamped values.
+  // Drop the form dictionary and each page's widget annotations directly
+  // (pdf-lib's removeField throws on widgets without appearance streams).
+  doc.catalog.delete(PDFName.of('AcroForm'));
+  for (const pg of doc.getPages()) {
+    const annots = pg.node.Annots();
+    if (!annots) continue;
+    const keep = annots.asArray().filter((ref) => {
+      const a = doc.context.lookup(ref);
+      return !(a instanceof PDFDict) || a.get(PDFName.of('Subtype')) !== PDFName.of('Widget');
+    });
+    if (keep.length === annots.size()) continue;
+    if (keep.length) pg.node.set(PDFName.of('Annots'), doc.context.obj(keep));
+    else pg.node.delete(PDFName.of('Annots'));
+  }
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const pages = doc.getPages();
 

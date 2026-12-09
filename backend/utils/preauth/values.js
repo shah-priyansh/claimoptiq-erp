@@ -61,6 +61,7 @@ const buildPreAuthValues = (claim) => {
     patientMobile: str(claim.patientMobile),
     patientAddress: str(claim.patientAddress),
     policyNo: str(claim.policyNo),
+    policyType: claim.policyType === 'corporate' ? 'corporate' : 'retail',
     corporateName: claim.policyType === 'corporate' ? str(claim.corporateName) : '',
     employeeId: claim.policyType === 'corporate' ? str(claim.employeeId) : '',
     insuredCardId: str(claim.clientId),

@@ -15,6 +15,21 @@ const TEMPLATES = [
   require('./fhpl'),
   require('./mediAssist'),
   require('./tataAig'),
+  require('./care'),
+  require('./hdfcErgo'),
+  require('./sbiGeneral'),
+  require('./bajaj'),
+  require('./starHealth'),
+  require('./adityaBirla'),
+  require('./chola'),
+  require('./nivaBupa'),
+  require('./paramount'),
+  require('./iciciLombard'),
+  require('./heritage'),
+  require('./ericson'),
+  require('./iffcoTokio'),
+  require('./universalSompo'),
+  require('./indusind'),
 ];
 
 const GIPSA = require('./gipsa');
