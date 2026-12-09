@@ -30,6 +30,17 @@ const TEMPLATES = [
   require('./iffcoTokio'),
   require('./universalSompo'),
   require('./indusind'),
+  require('./healthIndia'),
+  require('./vidal'),
+  require('./linkK'),
+  require('./mdIndia'),
+  require('./goDigit'),
+  require('./volo'),
+  require('./medsave'),
+  require('./liberty'),
+  require('./generali'),
+  require('./raksha'),
+  require('./hitpa'),
 ];
 
 const GIPSA = require('./gipsa');
