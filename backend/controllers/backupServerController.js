@@ -102,9 +102,11 @@ exports.create = async (req, res) => {
 
     const item = await prisma.$transaction(async (tx) => {
       const primaryCount = await tx.backupServer.count({ where: { isEnabled: true, isPrimary: true } });
-      // Without an enabled primary, a new SFTP server becomes it (needed to gate
-      // local deletion). Google Drive is a safety copy only — never primary.
-      const wantsPrimary = type === 'sftp' && (req.body.isPrimary === true || primaryCount === 0);
+      // Without an enabled primary, a new server becomes it (needed to gate
+      // local deletion). A Drive primary only counts once it's connected
+      // (getEnabledServers skips unconnected Drives), so until then runs refuse
+      // to delete anything.
+      const wantsPrimary = req.body.isPrimary === true || primaryCount === 0;
       const created = await tx.backupServer.create({ data: { ...data, isPrimary: wantsPrimary } });
       if (wantsPrimary) await flipPrimary(tx, created.id);
       return created;
@@ -125,8 +127,8 @@ exports.update = async (req, res) => {
     const wantsPrimary = req.body.isPrimary === true;
 
     if (existing.type === 'gdrive') {
-      if (wantsPrimary) {
-        return res.status(400).json({ message: 'Google Drive is a safety copy and can\'t be the primary server.' });
+      if (wantsPrimary && !existing.encGdriveRefreshToken) {
+        return res.status(400).json({ message: 'Connect Google Drive before making it primary.' });
       }
       // Existing copies are found by path under the top folder; renaming it
       // would make them unreachable.
@@ -170,8 +172,8 @@ exports.setPrimary = async (req, res) => {
     const existing = await prisma.backupServer.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ message: 'Not found' });
     if (!existing.isEnabled) return res.status(400).json({ message: 'Enable the server before making it primary.' });
-    if (existing.type === 'gdrive') {
-      return res.status(400).json({ message: 'Google Drive is a safety copy and can\'t be the primary server.' });
+    if (existing.type === 'gdrive' && !existing.encGdriveRefreshToken) {
+      return res.status(400).json({ message: 'Connect Google Drive before making it primary.' });
     }
 
     const item = await prisma.$transaction(async (tx) => {

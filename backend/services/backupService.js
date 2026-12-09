@@ -5,14 +5,17 @@
 // PRIMARY server confirms) marks the file synced and frees the local copy.
 // Retrieval of offloaded files happens in services/fileRetrieval.
 //
-// Every run also does a copy-only "catch-up" for non-primary servers (before
-// the disk-pressure gate): any file with no verified copy there yet is copied
-// from local disk, or from another server once the local copy is gone. That
-// back-fills a newly added server and retries copies that failed earlier.
+// Every run also does a copy-only "catch-up" for every server, the primary
+// included (before the disk-pressure gate): any file with no verified copy
+// there yet is copied from local disk, or from another server once the local
+// copy is gone. That keeps backups current while the disk is fine, back-fills
+// a newly added server and retries copies that failed earlier. The primary may
+// be SFTP or Google Drive.
 //
 // Safety invariants:
 //   * never delete a local file unless the PRIMARY FileBackupLocation is
-//     'verified' (remoteSize === localSize)
+//     'verified' (remoteSize === localSize), re-checked against the primary
+//     right before deleting when the copy was made by an earlier run
 //   * one offload run at a time (module mutex) — cron/on-settled/manual overlap
 //   * idempotent via FileBackupLocation @@unique(sourceType, sourceId, serverId)
 
@@ -160,11 +163,19 @@ const offloadOne = async (item, servers, primaryId, run, cfg, log) => {
       },
     };
     // Already copied under the same key (e.g. by an earlier catch-up) — don't
-    // upload the same bytes twice.
+    // upload the same bytes twice. The primary copy gates local deletion, and
+    // someone may have removed it since (e.g. by hand in Google Drive), so ask
+    // the primary again; if it's gone or the wrong size, upload it again.
     const existing = await prisma.fileBackupLocation.findUnique({ where: baseWhere });
     if (existing && existing.status === 'verified' && existing.remoteKey === remoteKey) {
-      if (server.id === primaryId) primaryVerified = true;
-      continue;
+      if (server.id !== primaryId) continue;
+      const stillThere = await providerFor(server).remoteSize(server, remoteKey)
+        .then((size) => size === localSize, () => false);
+      if (stillThere) {
+        primaryVerified = true;
+        continue;
+      }
+      log(`re-upload ${item.fileName} on ${server.name}: earlier copy missing or changed`);
     }
     await prisma.fileBackupLocation.upsert({
       where: baseWhere,
@@ -447,12 +458,12 @@ const catchUpOne = async (item, server, others, log) => {
   }
 };
 
-// Back-fill every non-primary server (all of them if there's no primary), up to
-// `cap` files per server. Returns { copied, failed }.
-const catchUpSecondaries = async (servers, primaryId, cap, log) => {
+// Back-fill every enabled server, the primary included, up to `cap` files per
+// server. Copy-only: deletion happens in offloadOne. Returns { copied, failed }.
+const catchUpServers = async (servers, cap, log) => {
   let copied = 0;
   let failed = 0;
-  for (const server of servers.filter((s) => s.id !== primaryId)) {
+  for (const server of servers) {
     const items = await listMissingOn(server.id, cap);
     if (!items.length) continue;
     log(`catch-up ${server.name}: ${items.length} file(s) missing`);
@@ -538,10 +549,10 @@ const runBackup = async (opts = {}) => {
     let bytesFreed = 0;
     const outcome = () => (run.errorCount === 0 ? 'success' : (filesUploaded > 0 ? 'partial' : 'failed'));
 
-    // Catch-up runs before the disk gate: it only copies, so safety-copy
-    // servers (e.g. Google Drive) stay current even while the disk is fine.
+    // Catch-up runs before the disk gate: it only copies, so every server
+    // stays current even while the disk is fine.
     if (!dryRun && servers.length) {
-      const caught = await catchUpSecondaries(servers, primary ? primary.id : null, cap, log);
+      const caught = await catchUpServers(servers, cap, log);
       filesUploaded += caught.copied;
       run.errorCount += caught.failed;
     }
@@ -622,7 +633,7 @@ module.exports = {
   cleanupStaleRuns,
   assessServerRemoval,
   replicateFromServer,
-  catchUpSecondaries,
+  catchUpServers,
   pickCatchUp,
   getEnabledServers,
   remoteKeyFor,

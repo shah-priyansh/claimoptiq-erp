@@ -336,8 +336,8 @@ const ServersTab = () => {
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2 flex-wrap">
-                {isDrive ? (
-                  <span title="Google Drive is a safety copy and can't be primary" className="text-lg leading-none text-gray-200 cursor-not-allowed">★</span>
+                {isDrive && !row.gdriveConnected ? (
+                  <span title="Connect Google Drive before making it primary" className="text-lg leading-none text-gray-200 cursor-not-allowed">★</span>
                 ) : (
                   <button
                     type="button"
@@ -394,7 +394,9 @@ const ServersTab = () => {
                   )}
                 </div>
                 <p className="md:col-span-2 lg:col-span-4 text-xs text-gray-500">
-                  Safety copy only: files are copied into this folder in the same Hospital › Patient layout. The app can only see files it creates in this Google Drive.
+                  {row.isPrimary
+                    ? 'Primary: local files are deleted only after their copy here is verified. Files are copied into this folder in the same Hospital › Patient layout. The app can only see files it creates in this Google Drive.'
+                    : 'Files are copied into this folder in the same Hospital › Patient layout. The app can only see files it creates in this Google Drive.'}
                 </p>
               </div>
             ) : (
