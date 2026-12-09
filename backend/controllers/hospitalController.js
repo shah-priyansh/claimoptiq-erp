@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto');
 const prisma = require('../config/prisma');
 const { toResponse } = require('../utils/toResponse');
 const { getUserHospitalId, getReferenceHospitalIds } = require('../utils/hospitalScope');
+const { effectiveReference } = require('../utils/referenceVersions');
 
 // Dropdown "all hospitals" endpoint gets hit on every page that renders a
 // hospital SearchableSelect. The payload is tiny + rarely changes, so we
@@ -29,6 +30,10 @@ const hospitalInclude = {
   },
   doctors: true,
   reference: { select: { id: true, name: true, commissionRate: true, isActive: true } },
+  referenceVersions: {
+    include: { reference: { select: { id: true, name: true } } },
+    orderBy: { effectiveFromMonth: 'asc' },
+  },
 };
 
 // Overwrites the flat `billingServices` field (see comment above) with just
@@ -49,7 +54,16 @@ const hospitalListInclude = {
   reference: { select: { id: true, name: true } },
   parent: { select: { id: true, name: true } },
   _count: { select: { branches: true } },
+  referenceVersions: { select: { effectiveFromMonth: true, referenceId: true, referenceBy: true } },
 };
+
+// Hospitals page shows the reference in effect this month — after a dated
+// reference change takes effect, that's the new one, not the base.
+const withCurrentReference = (hospitals) => hospitals.map(({ referenceVersions, ...h }) => {
+  if (!referenceVersions?.length) return h;
+  const eff = effectiveReference({ ...h, referenceVersions }, new Date());
+  return { ...h, referenceBy: eff.referenceBy, referenceId: eff.referenceId };
+});
 
 // Tiny include for dropdown callsites — only the fields a SearchableSelect
 // renders. Cuts the response by ~99% vs the full hospitalInclude, so
@@ -68,6 +82,9 @@ const hospitalDropdownSelect = {
   // rather than the denormalised referenceBy text, which can drift in case.
   reference: { select: { name: true } },
   doctors: { select: { id: true, name: true } },
+  // Dated reference changes' names, so the claims "All References" filter
+  // also lists references a hospital only has from some month on.
+  referenceVersions: { select: { referenceBy: true } },
 };
 
 const validateHospitalFields = (body) => {
@@ -253,6 +270,45 @@ const normalizeEffectiveFromMonth = (value) => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 };
 
+// Validates + normalizes a `referenceVersions` payload (dated reference
+// changes, see utils/referenceVersions.js): each needs a month, months must
+// be unique, and a picked master reference stamps its current name into
+// referenceBy. Returns rows ready for createMany (minus hospitalId), or
+// null when the payload doesn't carry the key (leave versions untouched).
+const normalizeReferenceVersionsPayload = async (versions) => {
+  if (!Array.isArray(versions)) return null;
+  const seen = new Set();
+  const rows = [];
+  for (const v of versions) {
+    const effectiveFromMonth = normalizeEffectiveFromMonth(v.effectiveFromMonth);
+    if (!effectiveFromMonth) {
+      const err = new Error('Every reference change needs an "apply from" month');
+      err.status = 400;
+      throw err;
+    }
+    const key = effectiveFromMonth.toISOString();
+    if (seen.has(key)) {
+      const err = new Error('Two reference changes share the same month');
+      err.status = 400;
+      throw err;
+    }
+    seen.add(key);
+    const referenceId = v.referenceId || null;
+    let referenceBy = typeof v.referenceBy === 'string' ? v.referenceBy.trim() : '';
+    if (referenceId) {
+      const ref = await prisma.reference.findUnique({ where: { id: referenceId }, select: { name: true } });
+      if (!ref) {
+        const err = new Error('Selected reference no longer exists');
+        err.status = 400;
+        throw err;
+      }
+      referenceBy = ref.name;
+    }
+    rows.push({ effectiveFromMonth, referenceId, referenceBy });
+  }
+  return rows;
+};
+
 // Validates + normalizes a `rateVersions` payload shared by create/update.
 // Throws a 400-flagged error for a duplicate month rather than letting it
 // fall through to the DB's unique constraint as an opaque Prisma P2002.
@@ -416,6 +472,7 @@ exports.createHospital = async (req, res) => {
     // service below (see withHospitalId) — the hospital doesn't exist yet,
     // but HospitalBillingService.hospitalId is required and Prisma can't
     // infer it through the rateVersion grandparent relation.
+    const referenceVersions = await normalizeReferenceVersionsPayload(req.body.referenceVersions);
     const hospitalId = randomUUID();
     const hospital = await prisma.hospital.create({
       data: {
@@ -429,6 +486,7 @@ exports.createHospital = async (req, res) => {
           })),
         },
         doctors: { create: buildDoctors(req.body.doctors) },
+        ...(referenceVersions?.length ? { referenceVersions: { create: referenceVersions } } : {}),
       },
       include: hospitalInclude,
     });
@@ -494,7 +552,7 @@ exports.getHospitals = async (req, res) => {
         prisma.hospital.count({ where }),
       ]);
       return res.json({
-        hospitals: toResponse(hospitals),
+        hospitals: toResponse(withCurrentReference(hospitals)),
         total,
         pages: Math.ceil(total / Number(limit)),
       });
@@ -547,6 +605,7 @@ exports.updateHospital = async (req, res) => {
 
     const hospitalData = await buildHospitalData(req.body);
     const hasRateVersionsPayload = Array.isArray(req.body.rateVersions);
+    const referenceVersions = await normalizeReferenceVersionsPayload(req.body.referenceVersions);
 
     // Wrapped in a transaction so a hospital is never left with zero rate
     // versions between the delete and the recreate below. The doctor
@@ -611,6 +670,16 @@ exports.updateHospital = async (req, res) => {
           where: { id: base.id },
           data: { billingServices: { create: withHospitalId(buildBillingServices(req.body.billingServices), req.params.id) } },
         });
+      }
+
+      // Dated reference changes: full replace when the payload carries them.
+      if (referenceVersions) {
+        await tx.hospitalReferenceVersion.deleteMany({ where: { hospitalId: req.params.id } });
+        if (referenceVersions.length) {
+          await tx.hospitalReferenceVersion.createMany({
+            data: referenceVersions.map((v) => ({ ...v, hospitalId: req.params.id })),
+          });
+        }
       }
 
       return tx.hospital.update({

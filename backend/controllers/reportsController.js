@@ -6,6 +6,7 @@
 // so the UI can render any of them with a single table + chart component.
 
 const prisma = require('../config/prisma');
+const { effectiveReference } = require('../utils/referenceVersions');
 const { getJournalNetByAccount, journalKey } = require('../services/journalBalances');
 const { computeCommissionRows } = require('../utils/referenceCommissionFlow');
 const { loanTotals } = require('./loanController');
@@ -261,13 +262,18 @@ exports.references = async (req, res) => {
     const refById = new Map(references.map((r) => [r.id, r]));
     const refIds = references.map((r) => r.id);
 
-    // Hospitals feeding each reference → hospitalId → referenceId. Only
-    // reference-linked hospitals matter (direct-patient invoices have no
-    // hospital and so no reference).
+    // Hospitals feeding each reference. Only reference-linked hospitals
+    // matter (direct-patient invoices have no hospital and so no reference).
+    // A hospital's reference can change from a given month, so each invoice
+    // is credited to the reference in effect for its month (see
+    // referenceVersions.js) — hence the versions alongside the base link.
     const hospitals = refIds.length
-      ? await prisma.hospital.findMany({ where: { referenceId: { in: refIds } }, select: { id: true, referenceId: true } })
+      ? await prisma.hospital.findMany({
+        where: { OR: [{ referenceId: { in: refIds } }, { referenceVersions: { some: { referenceId: { in: refIds } } } }] },
+        select: { id: true, referenceId: true, referenceVersions: { select: { effectiveFromMonth: true, referenceId: true } } },
+      })
       : [];
-    const hospRefMap = new Map(hospitals.map((h) => [h.id, h.referenceId]));
+    const hospById = new Map(hospitals.map((h) => [h.id, h]));
     const hospitalIds = hospitals.map((h) => h.id);
 
     // Load the in-range invoices for those hospitals WITH line items, so we can
@@ -276,7 +282,7 @@ exports.references = async (req, res) => {
     const invoices = hospitalIds.length ? await prisma.invoice.findMany({
       where: { status: { in: ACTIVE_INVOICE_STATUSES }, invoiceDate: { gte: from, lte: to }, hospitalId: { in: hospitalIds } },
       select: {
-        id: true, hospitalId: true, netTotal: true,
+        id: true, hospitalId: true, netTotal: true, month: true,
         lineItems: { select: { id: true, lineType: true, billingServiceNameId: true, amount: true, description: true } },
       },
       // Stable order so a one_time fee is attributed to the earliest invoice.
@@ -310,8 +316,8 @@ exports.references = async (req, res) => {
     const nameMatchByRef = new Map();
 
     for (const inv of invoices) {
-      const refId = hospRefMap.get(inv.hospitalId);
-      if (!refId) continue;
+      const refId = effectiveReference(hospById.get(inv.hospitalId), inv.month).referenceId;
+      if (!refId || !refById.has(refId)) continue;
       businessByRef.set(refId, (businessByRef.get(refId) || 0) + (inv.netTotal || 0));
 
       const reference = refById.get(refId);

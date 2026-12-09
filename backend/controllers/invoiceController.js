@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { effectiveReference } = require('../utils/referenceVersions');
 const { toResponse } = require('../utils/toResponse');
 const calculateFilePrice = require('../utils/calculateFilePrice');
 const { loadServiceClaimTypesMap, attachClaimTypes } = require('../utils/billingServiceClaimTypes');
@@ -1919,6 +1920,7 @@ exports.issue = async (req, res) => {
         hospital: {
           include: {
             reference: { include: { applicableServices: true } },
+            referenceVersions: { include: { reference: { include: { applicableServices: true } } } },
           },
         },
         lineItems: true,
@@ -2022,7 +2024,10 @@ exports.issue = async (req, res) => {
       // Reference commission auto-flow — runs in the same transaction.
       // The updated invoice object carries the issued invoiceNumber/issuedAt/issuedById
       // that the engine uses for the Expense notes + provenance.
-      commissionAutoFlow = await writeReferenceCommissionFlow(tx, updated, invoice.hospital);
+      // Commission goes to the reference in effect for the invoice's month
+      // (a hospital's reference can change from a given month).
+      const commissionHospital = invoice.hospital && { ...invoice.hospital, ...effectiveReference(invoice.hospital, invoice.month) };
+      commissionAutoFlow = await writeReferenceCommissionFlow(tx, updated, commissionHospital);
 
       return updated;
     });

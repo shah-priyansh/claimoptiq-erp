@@ -15,7 +15,8 @@ const fccPath = require('../utils/fccBackupPath');
 const amountInWords = require('../utils/amountInWords');
 const { reserveNextHospitalBillNumber, peekNextHospitalBillNumber } = require('../utils/hospitalBillSequence');
 const renderHospitalFinalBillPdf = require('../utils/renderHospitalFinalBillPdf');
-const { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope } = require('../utils/hospitalScope');
+const { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope, getReferenceClaimWhere, claimUnderUserReference } = require('../utils/hospitalScope');
+const { referenceClaimWhere, andWhere, applyEffectiveReferenceBy } = require('../utils/referenceVersions');
 const { PREAUTH_SECTIONS, sanitizePreAuth } = require('../utils/preauth/fields');
 const {
   pickPreAuthForm, describeTemplate, uploadPath, builtInBytes, layoutMatches,
@@ -40,11 +41,18 @@ const toAdmitDate = (val) => {
 const claimOutOfScope = async (user, claim) => {
   const uid = getUserHospitalId(user);
   if (uid) return claim.hospitalId !== uid || claim.isDirectPatient;
-  if (user?.referenceId) {
-    const ids = await getReferenceHospitalIds(user);
-    return !ids.includes(claim.hospitalId) || claim.isDirectPatient;
-  }
+  if (user?.referenceId) return !(await claimUnderUserReference(user, claim));
   return false;
+};
+
+// Claims list / export "Reference" filter (a reference name from the
+// dropdown) → claims counted under that reference for their month.
+const referenceFilterWhere = async (name) => {
+  const master = await prisma.reference.findFirst({
+    where: { name: { equals: name, mode: 'insensitive' } },
+    select: { id: true, name: true },
+  });
+  return referenceClaimWhere(master || { name });
 };
 
 // Fire-and-forget: when claim(s) are settled, offload their files. The
@@ -256,6 +264,9 @@ exports.getClaims = async (req, res) => {
     if (hospitalScope) {
       where.hospitalId = hospitalScope.length === 1 ? hospitalScope[0] : { in: hospitalScope };
       where.isDirectPatient = false;
+      // Reference login: only the months each hospital was under them.
+      const refWhere = await getReferenceClaimWhere(req.user);
+      if (refWhere) andWhere(where, refWhere);
     } else if (directPatient === 'true') {
       where.isDirectPatient = true;
       if (hospital) where.hospitalId = hospital;
@@ -266,20 +277,13 @@ exports.getClaims = async (req, res) => {
       where.hospitalId = hospital;
     }
 
-    // Reference filter — only meaningful for non-hospital users. Match the
-    // hospital's reference case-insensitively (the denormalised referenceBy text
-    // can drift in casing from the Reference master) and also match hospitals
-    // linked to the master by name, so a linked hospital with a blank/legacy
-    // referenceBy still filters correctly. Combines with any hospitalId filter;
-    // excludes direct-patient claims (no hospital relation).
+    // Reference filter — only meaningful for non-hospital users. Counts each
+    // claim under the reference in effect for its month (a hospital's
+    // reference can change from a given month, see referenceVersions.js),
+    // matching by master id or name case-insensitively. Combines with any
+    // hospitalId filter; excludes direct-patient claims (no hospital relation).
     if (reference && !hospitalScope) {
-      where.hospital = {
-        OR: [
-          { referenceBy: { equals: reference, mode: 'insensitive' } },
-          { reference: { is: { name: { equals: reference, mode: 'insensitive' } } } },
-        ],
-      };
-      where.isDirectPatient = false;
+      andWhere(where, await referenceFilterWhere(reference));
     }
 
     if (status) where.status = status;
@@ -358,6 +362,7 @@ exports.getClaims = async (req, res) => {
       ? [await findManyP, null]
       : await Promise.all([findManyP, prisma.claim.count({ where })]);
 
+    await applyEffectiveReferenceBy(claims);
     const claimsData = toResponse(claims);
     const wantTotals = includeTotals === 'true' || includeTotals === '1';
 
@@ -466,6 +471,10 @@ exports.getClaim = async (req, res) => {
     if (hospitalScope && (!hospitalScope.includes(claim.hospitalId) || claim.isDirectPatient)) {
       return res.status(403).json({ message: "You can only view your own hospital's claims" });
     }
+    if (req.user.referenceId && !(await claimUnderUserReference(req.user, claim))) {
+      return res.status(403).json({ message: "You can only view your own hospital's claims" });
+    }
+    await applyEffectiveReferenceBy(claim);
 
     // Attach each billing service's claim-type applicability (from the master)
     // so the client-side file-price calc can skip services that don't apply to
@@ -829,6 +838,7 @@ exports.deleteAllClaims = async (req, res) => {
     } else if (req.user.referenceId) {
       where.hospitalId = { in: await getReferenceHospitalIds(req.user) };
       where.isDirectPatient = false;
+      andWhere(where, await getReferenceClaimWhere(req.user));
     }
 
     const isSuperAdmin = req.user?.role?.slug === 'super_admin';
@@ -1097,7 +1107,7 @@ exports.importClaims = async (req, res) => {
 
     // Resolve hospital/insurance/TPA by name (case-insensitive). Pre-load lookups once.
     let [hospitals, insurers, tpas, statuses] = await Promise.all([
-      prisma.hospital.findMany({ select: { id: true, name: true, isActive: true, referenceBy: true } }),
+      prisma.hospital.findMany({ select: { id: true, name: true, isActive: true, referenceBy: true, referenceVersions: { select: { referenceBy: true } } } }),
       prisma.insuranceCompany.findMany({ select: { id: true, name: true, isActive: true } }),
       prisma.tPA.findMany({ select: { id: true, name: true, isActive: true } }),
       prisma.claimStatus.findMany({ select: { slug: true, label: true, superAdminOnly: true } }),
@@ -1144,7 +1154,7 @@ exports.importClaims = async (req, res) => {
         await prisma.hospital.createMany({ data: names.map(name => ({ name })), skipDuplicates: true });
         const created = await prisma.hospital.findMany({
           where: { name: { in: names } },
-          select: { id: true, name: true, isActive: true, referenceBy: true },
+          select: { id: true, name: true, isActive: true, referenceBy: true, referenceVersions: { select: { referenceBy: true } } },
         });
         hospitals = hospitals.concat(created);
         autoCreated.hospitals = created.map(c => c.name);
@@ -1433,14 +1443,17 @@ exports.importClaims = async (req, res) => {
             hospitalId = h.id;
             if (referenceByInput) {
               const existingRef = norm(h.referenceBy);
-              if (!existingRef) {
+              // A hospital whose reference changed from some month (see
+              // referenceVersions.js) accepts any of its references.
+              const knownRefs = [h.referenceBy, ...(h.referenceVersions || []).map((v) => v.referenceBy)].map(norm).filter(Boolean);
+              if (!existingRef && !knownRefs.length) {
                 // Hospital has no reference set yet — adopt the row's value as the
                 // canonical reference, both in-memory (so subsequent rows for the
                 // same hospital validate against it) and queued for a single DB
                 // update after the loop.
                 h.referenceBy = referenceByInput;
                 pendingHospitalReferenceBy.set(h.id, referenceByInput);
-              } else if (existingRef !== norm(referenceByInput)) {
+              } else if (!knownRefs.includes(norm(referenceByInput))) {
                 rowErrors.push(`Reference By "${referenceByInput}" does not match hospital "${hospitalName}" (expected "${h.referenceBy}")`);
               }
             }
@@ -1752,6 +1765,7 @@ exports.downloadSettledBackup = async (req, res) => {
     } else if (req.user.referenceId) {
       where.hospitalId = { in: await getReferenceHospitalIds(req.user) };
       where.isDirectPatient = false;
+      andWhere(where, await getReferenceClaimWhere(req.user));
     }
 
     const claims = await prisma.claim.findMany({
@@ -1890,6 +1904,9 @@ exports.exportClaims = async (req, res) => {
     if (hospitalScope) {
       where.hospitalId = hospitalScope.length === 1 ? hospitalScope[0] : { in: hospitalScope };
       where.isDirectPatient = false;
+      // Reference login: only the months each hospital was under them.
+      const refWhere = await getReferenceClaimWhere(req.user);
+      if (refWhere) andWhere(where, refWhere);
     } else if (directPatient === 'true') {
       where.isDirectPatient = true;
       if (hospital) where.hospitalId = hospital;
@@ -1901,13 +1918,7 @@ exports.exportClaims = async (req, res) => {
     }
 
     if (reference && !hospitalScope) {
-      where.hospital = {
-        OR: [
-          { referenceBy: { equals: reference, mode: 'insensitive' } },
-          { reference: { is: { name: { equals: reference, mode: 'insensitive' } } } },
-        ],
-      };
-      where.isDirectPatient = false;
+      andWhere(where, await referenceFilterWhere(reference));
     }
 
     if (status) where.status = status;
@@ -1958,6 +1969,7 @@ exports.exportClaims = async (req, res) => {
     });
 
     const isSuperAdmin = req.user?.role?.slug === 'super_admin';
+    await applyEffectiveReferenceBy(claims);
     const claimsData = toResponse(claims);
     let stripped;
     if (isSuperAdmin) {
@@ -2089,6 +2101,10 @@ exports.listHospitalFinalBills = async (req, res) => {
     const hospitalScope = await getUserHospitalScope(req.user);
     if (hospitalScope) {
       where.hospitalId = hospitalScope.length === 1 ? hospitalScope[0] : { in: hospitalScope };
+      // Reference login: only bills of claims from the months each hospital
+      // was under them.
+      const refWhere = await getReferenceClaimWhere(req.user);
+      if (refWhere) andWhere(where, { claim: { is: refWhere } });
     } else if (hospital) {
       where.hospitalId = hospital;
     }
@@ -2436,7 +2452,7 @@ exports.getDashboardStats = async (req, res) => {
     const baseWhere = userHospitalId
       ? { hospitalId: userHospitalId, isDirectPatient: false }
       : referenceIds
-        ? { hospitalId: { in: referenceIds }, isDirectPatient: false }
+        ? { hospitalId: { in: referenceIds }, isDirectPatient: false, AND: [await getReferenceClaimWhere(req.user)] }
         : {};
 
     const now = new Date();

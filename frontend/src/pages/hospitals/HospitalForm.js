@@ -124,6 +124,11 @@ const HospitalForm = () => {
     // New hospital: seed exactly one base (current-rate) version. Existing
     // hospitals replace this in the getHospitalAPI load below.
     rateVersions: [createBaseVersion()],
+    // Dated reference changes: from `effectiveFromMonth` ("YYYY-MM") the
+    // hospital's claims count under this reference; earlier months keep the
+    // previous one. The Reference By field above is the reference before
+    // the first change.
+    referenceVersions: [],
   }));
   // Which rate version's billingServices the per-service editor below is
   // currently showing/editing. Tracked by client-only `_key`, not array
@@ -191,6 +196,12 @@ const HospitalForm = () => {
           waReminderEnabled: data.waReminderEnabled !== false,
           waSettlementEnabled: data.waSettlementEnabled !== false,
           rateVersions,
+          referenceVersions: (data.referenceVersions || []).map((v) => ({
+            _key: v.id ? String(v.id) : makeVersionKey(),
+            effectiveFromMonth: toMonthInputValue(v.effectiveFromMonth),
+            referenceId: v.referenceId || '',
+            referenceBy: v.referenceBy || '',
+          })),
         });
         const base = rateVersions.find((v) => v.effectiveFromMonth === null) || rateVersions[0];
         setSelectedVersionKey(base._key);
@@ -374,6 +385,12 @@ const HospitalForm = () => {
       if (d.phone && !isValidPhone(d.phone)) e[`doctor_${i}_phone`] = 'Enter a valid 10-digit mobile number';
       if (d.email && !isValidEmail(d.email)) e[`doctor_${i}_email`] = 'Enter a valid email address';
     });
+    const refMonths = new Set();
+    form.referenceVersions.forEach((v, i) => {
+      if (!v.effectiveFromMonth) e[`refVersion_${i}`] = 'Pick the month this reference applies from';
+      else if (refMonths.has(v.effectiveFromMonth)) e[`refVersion_${i}`] = 'Another change already uses this month';
+      refMonths.add(v.effectiveFromMonth);
+    });
     return e;
   };
 
@@ -393,7 +410,12 @@ const HospitalForm = () => {
         note: v.note || '',
         billingServices: v.billingServices,
       }));
-      const payload = { ...form, rateVersions };
+      const referenceVersions = form.referenceVersions.map((v) => ({
+        effectiveFromMonth: monthInputToDateOnly(v.effectiveFromMonth),
+        referenceId: v.referenceId || null,
+        referenceBy: v.referenceBy || '',
+      }));
+      const payload = { ...form, rateVersions, referenceVersions };
       delete payload.billingServices; // stray legacy flat mirror from the getOne load — rateVersions is the source of truth now
       if (isEdit) {
         await updateHospitalAPI(id, payload);
@@ -567,6 +589,67 @@ const HospitalForm = () => {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500" />
               )}
             </div>
+            {references.length > 0 && (
+              <div className="md:col-span-2 rounded-lg border border-gray-200 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium text-gray-700">Reference changes</p>
+                    <p className="text-xs text-gray-500">Claims from the chosen month onward count under the new reference; earlier claims stay with the previous one.</p>
+                  </div>
+                  <button type="button"
+                    onClick={() => setForm((f) => ({
+                      ...f,
+                      referenceVersions: [...f.referenceVersions, {
+                        _key: makeVersionKey(),
+                        effectiveFromMonth: toMonthInputValue(defaultNextMonthDateOnly()),
+                        referenceId: '',
+                        referenceBy: '',
+                      }],
+                    }))}
+                    className="shrink-0 text-sm text-primary-600 hover:text-primary-700 font-medium">
+                    + Change reference
+                  </button>
+                </div>
+                {form.referenceVersions.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    {form.referenceVersions.map((v, i) => {
+                      const update = (patch) => setForm((f) => ({
+                        ...f,
+                        referenceVersions: f.referenceVersions.map((x) => (x._key === v._key ? { ...x, ...patch } : x)),
+                      }));
+                      return (
+                        <div key={v._key}>
+                          <div className="grid grid-cols-1 sm:grid-cols-[10rem_1fr_auto] gap-2 items-center">
+                            <input type="month" value={v.effectiveFromMonth}
+                              onChange={(e) => update({ effectiveFromMonth: e.target.value })}
+                              aria-label="Apply from month"
+                              className={inputCls(!!errors[`refVersion_${i}`])} />
+                            <SearchableSelect
+                              value={v.referenceId || ''}
+                              onChange={(refId) => {
+                                const ref = references.find((r) => r._id === refId);
+                                update({ referenceId: refId, referenceBy: ref ? ref.name : '' });
+                              }}
+                              placeholder="Select new reference"
+                              searchPlaceholder="Search references..."
+                              noneLabel="— No reference —"
+                              allowClear
+                              options={references.map((r) => ({ value: r._id, label: r.name }))}
+                            />
+                            <button type="button"
+                              onClick={() => setForm((f) => ({ ...f, referenceVersions: f.referenceVersions.filter((x) => x._key !== v._key) }))}
+                              className="text-sm text-red-500 hover:text-red-600 justify-self-start">
+                              Remove
+                            </button>
+                          </div>
+                          {errors[`refVersion_${i}`] && <p className="text-xs text-red-500 mt-1">{errors[`refVersion_${i}`]}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {isSuperAdmin && (() => {
               // A hospital with its own branches can't itself become a branch.
               // Candidate parents = active hospitals other than self that aren't

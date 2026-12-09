@@ -85,6 +85,7 @@ model Hospital {
   updatedAt           DateTime                 @updatedAt @map("updated_at")
   billingServices     HospitalBillingService[]
   rateVersions        HospitalRateVersion[]
+  referenceVersions   HospitalReferenceVersion[]
   doctors             HospitalDoctor[]
   users               User[]
   claims              Claim[]
@@ -127,6 +128,7 @@ model Reference {
 
   applicableServices ReferenceApplicableService[]
   hospitals          Hospital[]
+  hospitalVersions   HospitalReferenceVersion[]
   expenses           Expense[]
   party              Party?
   users              User[]
@@ -595,6 +597,29 @@ model HospitalRateVersion {
   @@unique([hospitalId, effectiveFromMonth])
   @@index([hospitalId])
   @@map("hospital_rate_versions")
+}
+
+// Effective-dated reference change for a hospital — the reference
+// counterpart of HospitalRateVersion. The hospital's own referenceId /
+// referenceBy is its base reference; a version switches it to another
+// reference for claims and invoices whose billing month is on or after
+// effectiveFromMonth (UTC midnight on the 1st). Earlier months keep the
+// previous reference. Resolved by utils/referenceVersions.js.
+model HospitalReferenceVersion {
+  id                 String     @id @default(uuid())
+  hospitalId         String     @map("hospital_id")
+  effectiveFromMonth DateTime   @map("effective_from_month")
+  referenceId        String?    @map("reference_id")
+  // Reference name at save time (mirrors Hospital.referenceBy).
+  referenceBy        String     @default("") @map("reference_by")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+  hospital           Hospital   @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  reference          Reference? @relation(fields: [referenceId], references: [id])
+
+  @@unique([hospitalId, effectiveFromMonth])
+  @@index([referenceId])
+  @@map("hospital_reference_versions")
 }
 
 model HospitalBillingServiceSlab {

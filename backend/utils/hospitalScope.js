@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { loadReferenceHospitals, referenceClaimWhere, refMatches, effectiveReference } = require('./referenceVersions');
 
 const getUserHospitalId = (user) => {
   return user.hospitalId || user.hospital?.id || null;
@@ -8,11 +9,30 @@ const getUserHospitalId = (user) => {
 // referenceId FK OR the denormalised free-text `referenceBy` name (case-
 // insensitive), since only ~1/4 of hospitals carry the FK. Returns [] when the
 // reference owns no hospitals (so the user correctly sees nothing).
+//
+// Includes hospitals the reference only owns for some months (a dated
+// reference change, see referenceVersions.js) — claim reads must ALSO apply
+// getReferenceClaimWhere so they only see the claims of those months.
 const getReferenceHospitalIds = async (user) => {
-  const or = [{ referenceId: user.referenceId }];
-  if (user.reference?.name) or.push({ referenceBy: { equals: user.reference.name, mode: 'insensitive' } });
-  const hospitals = await prisma.hospital.findMany({ where: { OR: or }, select: { id: true } });
+  const hospitals = await loadReferenceHospitals(userRef(user));
   return hospitals.map((h) => h.id);
+};
+
+const userRef = (user) => ({ id: user.referenceId, name: user.reference?.name || '' });
+
+// Claim `where` fragment for a reference-scoped login: only claims whose
+// month falls while the hospital was under this user's reference. null for
+// everyone else.
+const getReferenceClaimWhere = async (user) => (user?.referenceId ? referenceClaimWhere(userRef(user)) : null);
+
+// Whether a single claim counts under a reference-scoped user's reference.
+const claimUnderUserReference = async (user, claim) => {
+  if (!claim?.hospitalId || claim.isDirectPatient) return false;
+  const hospital = await prisma.hospital.findUnique({
+    where: { id: claim.hospitalId },
+    select: { referenceId: true, referenceBy: true, referenceVersions: { select: { effectiveFromMonth: true, referenceId: true, referenceBy: true } } },
+  });
+  return refMatches(effectiveReference(hospital, claim.month), userRef(user));
 };
 
 // A hospital user is normally scoped to their own hospital's records. A Hospital
@@ -37,4 +57,4 @@ const getUserHospitalScope = async (user) => {
   return branches.length ? [hospitalId, ...branches.map((b) => b.id)] : [hospitalId];
 };
 
-module.exports = { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope };
+module.exports = { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope, getReferenceClaimWhere, claimUnderUserReference };

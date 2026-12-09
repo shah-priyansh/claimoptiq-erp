@@ -225,10 +225,16 @@ const ClaimList = () => {
     const byKey = new Map(); // lowercased name -> canonical display name
     hospitals.forEach(h => {
       const name = (h.reference?.name || h.referenceBy || '').trim();
-      if (!name) return;
-      const key = name.toLowerCase();
-      // A master-linked name wins the canonical casing; otherwise keep first seen.
-      if (!byKey.has(key) || h.reference?.name) byKey.set(key, name);
+      if (name) {
+        const key = name.toLowerCase();
+        // A master-linked name wins the canonical casing; otherwise keep first seen.
+        if (!byKey.has(key) || h.reference?.name) byKey.set(key, name);
+      }
+      // References a hospital switches to from some month (dated changes).
+      (h.referenceVersions || []).forEach(v => {
+        const vName = (v.referenceBy || '').trim();
+        if (vName && !byKey.has(vName.toLowerCase())) byKey.set(vName.toLowerCase(), vName);
+      });
     });
     return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b)).map(r => ({ value: r, label: r }));
   }, [hospitals]);
