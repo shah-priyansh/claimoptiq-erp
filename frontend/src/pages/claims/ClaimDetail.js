@@ -314,8 +314,9 @@ const ClaimDetail = () => {
     // month (fixed for an existing claim — doesn't change as bill amounts
     // are edited), not always the hospital's current/flat service list. A
     // base-only hospital (the common case today) resolves to the same
-    // services the old flat `hospital.billingServices` list held.
-    const versions = claim?.hospital?.rateVersions || [];
+    // services the old flat `hospital.billingServices` list held. Direct-patient
+    // claims get the Direct Patient price master here instead (server-resolved).
+    const versions = claim?.rateVersions || claim?.hospital?.rateVersions || [];
     const billingServices = resolveRateVersion(versions, claim?.month);
     if (!billingServices.length) return;
     const computed = calculateFilePrice(

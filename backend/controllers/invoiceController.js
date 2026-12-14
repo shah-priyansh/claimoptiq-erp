@@ -300,15 +300,11 @@ const buildInvoiceLines = async (hospitalId, month, { adjustments = [], tdsRateI
   // can skip services that don't apply to a claim's type — matching how the
   // claims report / claim detail price a claim. Without this a cashless claim
   // also picks up REIMBURSEMENT/GRIEVANCE services and the file price inflates
-  // (e.g. ₹3,500 → ₹41,628). Direct-patient services carry no claimTypes, so
-  // their pricing is unaffected.
-  const svcClaimTypeMap = isDirectPatient
-    ? {}
-    : (bulkContext?.svcClaimTypeMap || await loadServiceClaimTypesMap());
+  // (e.g. ₹3,500 → ₹41,628). Direct-patient services get the same treatment,
+  // matched by service name.
+  const svcClaimTypeMap = bulkContext?.svcClaimTypeMap || await loadServiceClaimTypesMap();
   const withClaimTypes = (list) => attachClaimTypes(activeOf(list), svcClaimTypeMap);
-  const services = isDirectPatient
-    ? directPatientServices.filter((s) => s.isActive)
-    : withClaimTypes(hospital.billingServices);
+  const services = withClaimTypes(isDirectPatient ? directPatientServices : hospital.billingServices);
 
   // Display name keyed by hospital id, across the billing target and every
   // branch that can contribute a claim (used for the "sourceHospitalName" tag

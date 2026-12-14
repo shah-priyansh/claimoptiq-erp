@@ -38,9 +38,14 @@ const resolveRateVersion = (versions = [], claimMonth) => {
   return [];
 };
 
+// Key under which `versionsByHospital` carries the global Direct Patient
+// price master (as a single base version). Direct-patient claims price off
+// it instead of their reference hospital's rates — same as their invoices.
+const DIRECT_PATIENT_KEY = '__direct_patient__';
+
 const resolveClaimFilePrice = (claim, versionsByHospital = {}) => {
   if (claim.filePriceOverridden && claim.filePrice) return claim.filePrice;
-  const versions = versionsByHospital[claim.hospitalId] || [];
+  const versions = versionsByHospital[claim.isDirectPatient ? DIRECT_PATIENT_KEY : claim.hospitalId] || [];
   const billingServices = resolveRateVersion(versions, claim.month);
   return calculateFilePrice(
     billingServices,
@@ -51,4 +56,4 @@ const resolveClaimFilePrice = (claim, versionsByHospital = {}) => {
   );
 };
 
-module.exports = { monthKeyNum, resolveRateVersion, resolveClaimFilePrice };
+module.exports = { monthKeyNum, resolveRateVersion, resolveClaimFilePrice, DIRECT_PATIENT_KEY };

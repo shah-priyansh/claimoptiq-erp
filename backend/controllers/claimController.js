@@ -6,7 +6,7 @@ const { toResponse } = require('../utils/toResponse');
 const { round2 } = require('../utils/money');
 const { parseLineQty, computeLineAmount } = require('../utils/lineQty');
 const { loadServiceClaimTypesMap, attachClaimTypes } = require('../utils/billingServiceClaimTypes');
-const { resolveClaimFilePrice } = require('../utils/rateVersions');
+const { resolveClaimFilePrice, DIRECT_PATIENT_KEY } = require('../utils/rateVersions');
 const { streamFileToResponse, resolveFileStream } = require('../services/fileRetrieval');
 const backupService = require('../services/backupService');
 const autoSettlement = require('../services/autoSettlement');
@@ -129,11 +129,13 @@ const claimFullInclude = {
 // version's billingServices to active per_claim_slab/percentage rows (the
 // only types calculateFilePrice reads — same filter the old flat fetch used),
 // and attaches claim-type applicability from the BillingServiceName master.
+// Also carries the global Direct Patient price master under
+// DIRECT_PATIENT_KEY, which resolveClaimFilePrice uses for direct-patient
+// claims in place of their reference hospital's rates.
 const buildVersionsByHospital = async (hospitalIds) => {
   const versionsByHospital = {};
-  if (!hospitalIds.length) return versionsByHospital;
-  const [versions, svcClaimTypes] = await Promise.all([
-    prisma.hospitalRateVersion.findMany({
+  const [versions, svcClaimTypes, directServices] = await Promise.all([
+    hospitalIds.length ? prisma.hospitalRateVersion.findMany({
       where: { hospitalId: { in: hospitalIds } },
       select: {
         hospitalId: true,
@@ -143,9 +145,16 @@ const buildVersionsByHospital = async (hospitalIds) => {
           include: { slabs: { orderBy: { rangeStart: 'asc' } } },
         },
       },
-    }),
+    }) : Promise.resolve([]),
     loadServiceClaimTypesMap(),
+    prisma.directPatientBillingService.findMany({
+      where: { isActive: true, billingType: { in: ['per_claim_slab', 'percentage'] } },
+      include: { slabs: { orderBy: { rangeStart: 'asc' } } },
+    }),
   ]);
+  versionsByHospital[DIRECT_PATIENT_KEY] = [
+    { effectiveFromMonth: null, billingServices: attachClaimTypes(directServices, svcClaimTypes) },
+  ];
   for (const v of versions) {
     const billingServices = attachClaimTypes(v.billingServices, svcClaimTypes);
     (versionsByHospital[v.hospitalId] = versionsByHospital[v.hospitalId] || []).push({
@@ -385,6 +394,7 @@ exports.getClaims = async (req, res) => {
             where,
             select: {
               hospitalId: true,
+              isDirectPatient: true,
               claimType: true,
               hospitalFinalBill: true,
               finalApprovalAmount: true,
@@ -487,10 +497,13 @@ exports.getClaim = async (req, res) => {
     // Also attach the hospital's rate versions (claimTypes applied the same
     // way as above) so the ClaimDetail live File Price preview can resolve
     // the version in effect for this claim's billing month, instead of
-    // always pricing off the flat (current) service list.
-    if (claim.hospital) {
-      const versionsByHospital = await buildVersionsByHospital([claim.hospitalId]);
-      claim.hospital.rateVersions = versionsByHospital[claim.hospitalId] || [];
+    // always pricing off the flat (current) service list. Direct-patient
+    // claims price off the Direct Patient master instead.
+    {
+      const versionsByHospital = await buildVersionsByHospital(claim.hospitalId ? [claim.hospitalId] : []);
+      const versions = versionsByHospital[claim.isDirectPatient ? DIRECT_PATIENT_KEY : claim.hospitalId] || [];
+      claim.rateVersions = versions;
+      if (claim.hospital) claim.hospital.rateVersions = versions;
     }
 
     res.json(toResponse(claim));
@@ -2504,7 +2517,7 @@ exports.getDashboardStats = async (req, res) => {
       }),
       prisma.claim.findMany({
         where: { ...baseWhere, isBilled: true, month: { gte: monthStart, lte: monthEnd } },
-        select: { filePrice: true, filePriceOverridden: true, hospitalFinalBill: true, finalApprovalAmount: true, settlementAmount: true, hospitalId: true, claimType: true, month: true },
+        select: { filePrice: true, filePriceOverridden: true, hospitalFinalBill: true, finalApprovalAmount: true, settlementAmount: true, hospitalId: true, isDirectPatient: true, claimType: true, month: true },
       }),
       // Hospital totals for the super-admin dashboard: total + active/inactive
       // split (one groupBy round trip instead of two counts). Hospital users
