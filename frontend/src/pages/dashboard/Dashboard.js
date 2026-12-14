@@ -25,26 +25,25 @@ import Loader from '../../components/ui/Loader';
 const StatCard = ({ title, value, icon: Icon, color, subtitle, valueClassName = 'text-gray-900', onClick }) => {
   const clickable = typeof onClick === 'function';
   const Wrap = clickable ? 'button' : 'div';
-  // Long rupee totals (crores, or a wide "− ..." prefix) at a fixed text-3xl
-  // could overflow their flex-1 box and visually overlap the icon, since the
-  // value is one unbreakable token (no spaces to wrap on). Step the size down
-  // for longer strings, with `truncate` as a hard backstop for anything longer still.
-  const valueSizeClass = String(value).length > 14 ? 'text-xl' : String(value).length > 10 ? 'text-2xl' : 'text-3xl';
+  // The value sits below the title/icon row so it gets the card's full width
+  // (sharing a row with the icon cut lakh-sized totals off with "…"). It is one
+  // unbreakable token, so step the size down for longer strings, with
+  // `truncate` as a hard backstop for anything longer still.
+  const len = String(value).length;
+  const valueSizeClass = len > 16 ? 'text-lg' : len > 13 ? 'text-xl' : len > 10 ? 'text-2xl' : 'text-3xl';
   return (
     <Wrap
       {...(clickable ? { onClick, type: 'button' } : {})}
       className={`block text-left w-full bg-white rounded-2xl border border-gray-100 shadow-sm p-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 ${clickable ? 'cursor-pointer hover:border-primary-200 focus:outline-none focus:ring-2 focus:ring-primary-200' : ''}`}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider leading-none">{title}</p>
-          <p className={`${valueSizeClass} font-bold mt-2 tabular-nums leading-none truncate ${valueClassName}`} title={String(value)}>{value}</p>
-          {subtitle && <p className="text-xs text-gray-400 mt-2 leading-tight">{subtitle}</p>}
-        </div>
-        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 ${color}`}>
-          <Icon className="w-6 h-6" />
+        <p className="flex-1 min-w-0 text-xs font-semibold text-gray-500 uppercase tracking-wider leading-tight pt-1">{title}</p>
+        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${color}`}>
+          <Icon className="w-5 h-5" />
         </div>
       </div>
+      <p className={`${valueSizeClass} font-bold mt-2 tabular-nums leading-none truncate ${valueClassName}`} title={String(value)}>{value}</p>
+      {subtitle && <p className="text-xs text-gray-400 mt-2 leading-tight">{subtitle}</p>}
     </Wrap>
   );
 };
