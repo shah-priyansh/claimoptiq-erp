@@ -869,6 +869,8 @@ exports.dashboard = async (req, res) => {
       paidThisMonthAgg,
       pendingTotalAgg,
       jnet,
+      expenseBillAgg,
+      expensePaidAgg,
     ] = await Promise.all([
       prisma.invoice.findMany({
         // Sales counted by bill date (invoiceDate), not issue date.
@@ -912,11 +914,27 @@ exports.dashboard = async (req, res) => {
       }),
       // General/contra/ledger journal entries' net effect on cash & bank.
       getJournalNetByAccount(prisma),
+      // Payables = Σ net payable on all expense bills (see payableOf) minus
+      // the payments recorded against them. Allocations are capped at the
+      // pending amount, so netting in aggregate matches the per-bill sum.
+      prisma.expense.aggregate({
+        _sum: { amount: true, discount: true, gstAmount: true, roundOff: true, tdsAmount: true },
+      }),
+      prisma.cashBankEntry.groupBy({
+        by: ['direction'],
+        where: { expenseId: { not: null } },
+        _sum: { amount: true },
+      }),
     ]);
 
     const sales = monthInvoices.reduce((a, i) => a + (i.netTotal || 0), 0);
     const expense = monthExpenses.reduce((a, e) => a + (e.amount || 0), 0);
     const profit = sales - expense;
+
+    const eb = expenseBillAgg._sum;
+    const expenseBillTotal = (eb.amount || 0) - (eb.discount || 0) + (eb.gstAmount || 0) + (eb.roundOff || 0) - (eb.tdsAmount || 0);
+    const expensePaidTotal = expensePaidAgg.reduce(
+      (s, r) => s + (r.direction === 'in' ? -1 : 1) * (r._sum.amount || 0), 0);
 
     // Record lists behind the Sales / Expenses tiles — power the dashboard's
     // click-through breakdown. Capped so the payload stays small.
@@ -973,6 +991,9 @@ exports.dashboard = async (req, res) => {
       },
       receivables: {
         outstandingTotal: round2(pendingTotalAgg._sum.amountPending || 0),
+      },
+      payables: {
+        outstandingTotal: round2(Math.max(0, expenseBillTotal - expensePaidTotal)),
       },
       topHospital,
       topReference,

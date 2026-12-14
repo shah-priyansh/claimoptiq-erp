@@ -16,6 +16,8 @@ import {
   HiOutlineUpload,
   HiChevronRight,
   HiX,
+  HiOutlineEye,
+  HiOutlineEyeOff,
 } from 'react-icons/hi';
 import { statusCardStyle } from '../claimstatus/ClaimStatusMaster';
 import Loader from '../../components/ui/Loader';
@@ -154,9 +156,15 @@ const DetailModal = ({ detail, onClose, onNavigate }) => {
   );
 };
 
-const SectionLabel = ({ children }) => (
-  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">{children}</p>
+const SectionLabel = ({ children, action }) => (
+  <div className="flex items-center justify-between gap-3 mb-3">
+    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{children}</p>
+    {action}
+  </div>
 );
+
+// Placeholder shown in place of a money figure while the Financial Overview is hidden.
+const MASKED = '₹ ••••••';
 
 const SHOW_REVENUE_SLUGS = ['super_admin', 'hospital_admin'];
 
@@ -182,6 +190,9 @@ const Dashboard = () => {
   const [finance, setFinance] = useState(() => readCache(FINANCE_CACHE_KEY));
   const [loading, setLoading] = useState(!stats);
   const [openKey, setOpenKey] = useState(null);
+  // Financial figures start hidden on every visit (demos / over-the-shoulder
+  // views) and are only revealed on demand; deliberately not persisted.
+  const [showFinance, setShowFinance] = useState(false);
   const showRevenue = SHOW_REVENUE_SLUGS.includes(roleSlug);
   const isHospitalAdmin = roleSlug === 'hospital_admin';
   const isSuperAdmin = roleSlug === 'super_admin';
@@ -304,7 +315,7 @@ const Dashboard = () => {
       link: { to: '/reports/profit', label: 'View profit report' },
     },
     receivables: {
-      title: 'Receivables', value: formatINR(finance?.receivables?.outstandingTotal || 0),
+      title: 'Total Receivables', value: formatINR(finance?.receivables?.outstandingTotal || 0),
       icon: HiOutlineReceiptTax, color: 'bg-blue-100 text-blue-600',
       rows: [
         { label: 'Outstanding total', value: formatINR(finance?.receivables?.outstandingTotal || 0) },
@@ -312,7 +323,24 @@ const Dashboard = () => {
       note: 'Unpaid & partially-paid invoices',
       link: { to: '/invoices', label: 'View invoices' },
     },
+    payables: {
+      title: 'Total Payables', value: formatINR(finance?.payables?.outstandingTotal || 0),
+      icon: HiOutlineCash, color: 'bg-rose-100 text-rose-600',
+      rows: [
+        { label: 'Outstanding total', value: formatINR(finance?.payables?.outstandingTotal || 0) },
+      ],
+      note: 'Unpaid & partially-paid expense bills',
+      link: { to: '/reports/expenses', label: 'View expenses report' },
+    },
   };
+
+  // While hidden, cards show a mask and don't open their breakdown modal
+  // (which would reveal the same figures).
+  const finCard = (key, value, subtitle) => ({
+    value: showFinance ? value : MASKED,
+    subtitle: showFinance ? subtitle : 'Hidden',
+    onClick: showFinance ? () => setOpenKey(key) : undefined,
+  });
 
   return (
     <div className="space-y-6">
@@ -340,7 +368,7 @@ const Dashboard = () => {
 
       {/* Overview Stats */}
       <div>
-        <SectionLabel>Overview</SectionLabel>
+        <SectionLabel>Claim Statistics</SectionLabel>
         {!showRevenue ? (
           <div className="grid grid-cols-1 gap-4">
             <StatCard
@@ -378,7 +406,7 @@ const Dashboard = () => {
             />
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <StatCard
               title="Total Claims"
               value={stats?.total || 0}
@@ -416,42 +444,62 @@ const Dashboard = () => {
               subtitle={`${stats?.monthlyStats?.count || 0} claim${stats?.monthlyStats?.count !== 1 ? 's' : ''} settled this month`}
               onClick={() => setOpenKey('settlements')}
             />
-            <StatCard
-              title="Monthly Revenue"
-              value={formatINR(fin.sales || 0)}
-              icon={HiOutlineTrendingUp}
-              color="bg-green-100 text-green-600"
-              subtitle={`${fin.invoiceCount || 0} invoice${fin.invoiceCount === 1 ? '' : 's'} this month`}
-              onClick={() => setOpenKey('revenue')}
-            />
-            <StatCard
-              title="Expenses"
-              value={formatINR(fin.expense || 0)}
-              icon={HiOutlineCash}
-              color="bg-amber-100 text-amber-600"
-              subtitle={`${fin.expenseCount || 0} ${fin.expenseCount === 1 ? 'entry' : 'entries'} this month`}
-              onClick={() => setOpenKey('expenses')}
-            />
-            <StatCard
-              title="Profit"
-              value={formatINR(profitVal)}
-              icon={profitVal >= 0 ? HiOutlineTrendingUp : HiOutlineTrendingDown}
-              color={profitVal >= 0 ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}
-              valueClassName={profitVal >= 0 ? 'text-green-600' : 'text-red-600'}
-              subtitle="Sales − Expenses this month"
-              onClick={() => setOpenKey('profit')}
-            />
-            <StatCard
-              title="Receivables"
-              value={formatINR(finance?.receivables?.outstandingTotal || 0)}
-              icon={HiOutlineReceiptTax}
-              color="bg-blue-100 text-blue-600"
-              subtitle="Outstanding"
-              onClick={() => setOpenKey('receivables')}
-            />
           </div>
         )}
       </div>
+
+      {/* Financial Overview (super admin only) */}
+      {isSuperAdmin && (
+        <div>
+          <SectionLabel
+            action={
+              <button
+                type="button"
+                onClick={() => setShowFinance((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition-colors"
+              >
+                {showFinance ? <HiOutlineEyeOff className="w-4 h-4" /> : <HiOutlineEye className="w-4 h-4" />}
+                {showFinance ? 'Hide' : 'Show'}
+              </button>
+            }
+          >
+            Financial Overview
+          </SectionLabel>
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            <StatCard
+              title="Monthly Revenue"
+              icon={HiOutlineTrendingUp}
+              color="bg-green-100 text-green-600"
+              {...finCard('revenue', formatINR(fin.sales || 0), `${fin.invoiceCount || 0} invoice${fin.invoiceCount === 1 ? '' : 's'} this month`)}
+            />
+            <StatCard
+              title="Monthly Expenses"
+              icon={HiOutlineCash}
+              color="bg-amber-100 text-amber-600"
+              {...finCard('expenses', formatINR(fin.expense || 0), `${fin.expenseCount || 0} ${fin.expenseCount === 1 ? 'entry' : 'entries'} this month`)}
+            />
+            <StatCard
+              title="Monthly Profit"
+              icon={!showFinance || profitVal >= 0 ? HiOutlineTrendingUp : HiOutlineTrendingDown}
+              color={!showFinance || profitVal >= 0 ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}
+              valueClassName={!showFinance ? 'text-gray-900' : profitVal >= 0 ? 'text-green-600' : 'text-red-600'}
+              {...finCard('profit', formatINR(profitVal), 'Sales − Expenses this month')}
+            />
+            <StatCard
+              title="Total Receivables"
+              icon={HiOutlineReceiptTax}
+              color="bg-blue-100 text-blue-600"
+              {...finCard('receivables', formatINR(finance?.receivables?.outstandingTotal || 0), 'Outstanding from hospitals')}
+            />
+            <StatCard
+              title="Total Payables"
+              icon={HiOutlineCash}
+              color="bg-rose-100 text-rose-600"
+              {...finCard('payables', formatINR(finance?.payables?.outstandingTotal || 0), 'Outstanding to vendors')}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Status Breakdown */}
       {stats?.statusBreakdown?.length > 0 && (
