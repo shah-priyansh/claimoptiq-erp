@@ -41,6 +41,22 @@ const TEMPLATES = [
   require('./generali'),
   require('./raksha'),
   require('./hitpa'),
+  require('./acko'),
+  require('./galaxy'),
+  require('./goodHealth'),
+  require('./healthAssist'),
+  require('./magma'),
+  require('./manipalCigna'),
+  require('./narayana'),
+  require('./navi'),
+  require('./rahejaQbe'),
+  require('./royalSundaram'),
+  require('./shriram'),
+  require('./zuno'),
+  require('./zurichKotak'),
+  require('./akna'),
+  require('./park'),
+  require('./genins'),
 ];
 
 const GIPSA = require('./gipsa');

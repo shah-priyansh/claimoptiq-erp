@@ -33,6 +33,8 @@ const FORMATS = {
   // Two-digit-year date boxes (D D M M Y Y).
   dmyShortDigits: (v) => { const p = ymdParts(v); return p ? `${p.d}${p.m}${p.y.slice(2)}` : ''; },
   hhmm: (v) => String(v || '').replace(/[^\d]/g, '').slice(0, 4),
+  // Phone numbers etc. in one-digit boxes (drops spaces / dashes).
+  digits: (v) => String(v || '').replace(/[^\d]/g, ''),
   // Single parts, for forms that print _DD_ _MM_ _YYYY_ / _HH_ _MM_ as separate blanks.
   dd: (v) => (ymdParts(v)?.d || ''),
   mm: (v) => (ymdParts(v)?.m || ''),
@@ -64,6 +66,10 @@ const FORMATS = {
     const sex = { male: 'M', female: 'F', third: 'TG' }[vals.gender] || '';
     return [vals.ageYears ? `${vals.ageYears} Y` : '', sex].filter(Boolean).join(' / ');
   },
+  // Maternity G / P / L / A as one line, for forms without separate blanks.
+  gpla: (_, vals) => (['matG', 'matP', 'matL', 'matA'].some((k) => vals[k])
+    ? ['G', 'P', 'L', 'A'].map((l) => `${l}${vals[`mat${l}`] || '-'}`).join(' ')
+    : ''),
   yesNo: (v) => (v === 'yes' ? 'YES' : v === 'no' ? 'NO' : ''),
   lower: (v) => String(v || '').toLowerCase(),
   // Pre-printed form text that only needs the option label, e.g. drug route.
@@ -86,6 +92,11 @@ const resolve = (pl, vals) => {
   return pl.upper === false || pl.fmt === 'lower' ? s : s.toUpperCase();
 };
 
+// PDF y of the page's top edge. Template coordinates are measured from the
+// top of the MediaBox, which doesn't always start at y = 0 (e.g. Narayana's
+// starts at 9.33).
+const pageTop = (page) => { const mb = page.getMediaBox(); return mb.y + mb.height; };
+
 const wrap = (font, text, size, width) => {
   const words = text.split(/\s+/);
   const lines = [];
@@ -100,7 +111,7 @@ const wrap = (font, text, size, width) => {
 };
 
 const drawText = (page, font, pl, text) => {
-  const H = page.getHeight();
+  const H = pageTop(page);
   const maxLines = pl.lines || 1;
   const lh = pl.lh || 11;
   let size = pl.size || DEFAULT_SIZE;
@@ -120,11 +131,11 @@ const drawText = (page, font, pl, text) => {
 };
 
 const whiteOut = (page, [x, top, w, h]) => {
-  page.drawRectangle({ x, y: page.getHeight() - top - h, width: w, height: h, color: rgb(1, 1, 1) });
+  page.drawRectangle({ x, y: pageTop(page) - top - h, width: w, height: h, color: rgb(1, 1, 1) });
 };
 
 const drawTick = (page, [x, top, w, h]) => {
-  const H = page.getHeight();
+  const H = pageTop(page);
   const cx = x + w / 2, cy = H - top - h / 2;
   const s = Math.min(w, h) * 0.32;
   const opts = { thickness: 1.4, color: INK };
@@ -133,7 +144,7 @@ const drawTick = (page, [x, top, w, h]) => {
 };
 
 const drawCells = (page, font, pl, text) => {
-  const H = page.getHeight();
+  const H = pageTop(page);
   const segs = Array.isArray(pl.cells) ? pl.cells : [pl.cells];
   const capacity = segs.reduce((n, s) => n + s.n, 0);
   if (text.length > capacity) {
