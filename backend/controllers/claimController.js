@@ -14,6 +14,7 @@ const { loadConfig: loadBackupConfig } = require('../utils/backupConfig');
 const fccPath = require('../utils/fccBackupPath');
 const amountInWords = require('../utils/amountInWords');
 const { reserveNextHospitalBillNumber, peekNextHospitalBillNumber } = require('../utils/hospitalBillSequence');
+const { CATEGORY_KEYS, inferCategory } = require('../utils/finalBillCategories');
 const renderHospitalFinalBillPdf = require('../utils/renderHospitalFinalBillPdf');
 const { getUserHospitalId, getReferenceHospitalIds, getUserHospitalScope, getReferenceClaimWhere, claimUnderUserReference } = require('../utils/hospitalScope');
 const { referenceClaimWhere, andWhere, applyEffectiveReferenceBy } = require('../utils/referenceVersions');
@@ -2132,6 +2133,8 @@ exports.listHospitalFinalBills = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const claimSelect = {
       id: true, patientName: true, doctorName: true, dateOfAdmit: true, dateOfDischarge: true,
+      // IPD bill defaults / read-only fields in the bill builder.
+      patientMobile: true, diagnosis: true, surgeryName: true, ccnNo: true, policyNo: true, corporateName: true, claimType: true,
       hospital: { select: { id: true, name: true, address: true, phone: true } },
       insuranceCompany: { select: { name: true } },
       tpa: { select: { name: true } },
@@ -2216,11 +2219,14 @@ exports.upsertHospitalFinalBill = async (req, res) => {
         const rate = round2(Number(it.rate) || 0);
         const { qtyRaw, qtyIsPercent, qtyValue } = parseLineQty(it.qtyRaw ?? it.qty);
         const amount = computeLineAmount(rate, qtyValue, qtyIsPercent);
+        const itemDate = it.itemDate ? new Date(it.itemDate) : null;
         return {
           srNo: idx + 1,
           particulars: String(it.particulars || '').trim(),
           description: String(it.description || '').trim(),
           rate, qtyRaw, qtyIsPercent, qtyValue, amount,
+          category: CATEGORY_KEYS.has(it.category) ? it.category : inferCategory(it.particulars),
+          itemDate: itemDate && !Number.isNaN(itemDate.getTime()) ? itemDate : null,
         };
       })
       .filter((it) => it.particulars);
@@ -2228,9 +2234,40 @@ exports.upsertHospitalFinalBill = async (req, res) => {
     // Re-number srNo after dropping blank rows so it stays a clean 1..N sequence.
     items.forEach((it, idx) => { it.srNo = idx + 1; });
 
+    // Totals per the IPD format: gross -> less MOU discount (Rs or % of
+    // gross) -> add GST on the discounted amount -> net bill amount.
     const totalAmount = round2(items.reduce((s, it) => s + it.amount, 0));
-    const discount = round2(Number(req.body.discount) || 0);
-    const finalAmount = round2(totalAmount - discount);
+    const discountIsPercent = !!req.body.discountIsPercent;
+    // Older clients send only `discount` (Rs).
+    const discountValue = round2(Number(req.body.discountValue ?? req.body.discount) || 0);
+    const discount = round2(discountIsPercent ? (totalAmount * discountValue) / 100 : discountValue);
+    const gstPercent = round2(Number(req.body.gstPercent) || 0);
+    const gstAmount = round2(((totalAmount - discount) * gstPercent) / 100);
+    const finalAmount = round2(totalAmount - discount + gstAmount);
+    const advancePaid = round2(Number(req.body.advancePaid) || 0);
+    const payments = (Array.isArray(req.body.payments) ? req.body.payments : [])
+      .map((p) => ({
+        date: /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : '',
+        voucherNo: String(p.voucherNo || '').trim(),
+        type: String(p.type || '').trim(),
+        mode: String(p.mode || '').trim(),
+        amount: round2(Number(p.amount) || 0),
+      }))
+      .filter((p) => p.amount || p.voucherNo);
+    const text = (v) => String(v || '').trim();
+    const ipdFields = {
+      billType: req.body.billType === 'estimate' ? 'estimate' : 'final',
+      invoiceNo: text(req.body.invoiceNo),
+      uhid: text(req.body.uhid),
+      roomNo: text(req.body.roomNo),
+      billedTo: text(req.body.billedTo),
+      refDoctor: text(req.body.refDoctor),
+      procedureName: text(req.body.procedureName),
+      paymentType: text(req.body.paymentType),
+      claimAuthNo: text(req.body.claimAuthNo),
+      discountIsPercent, discountValue, gstPercent, gstAmount, advancePaid, payments,
+      dietNote: req.body.dietNote !== false,
+    };
 
     const billDate = req.body.billDate ? new Date(req.body.billDate) : new Date();
     const patientDob = req.body.patientDob ? new Date(req.body.patientDob) : null;
@@ -2241,7 +2278,7 @@ exports.upsertHospitalFinalBill = async (req, res) => {
     const admitTime = timeOrBlank(req.body.admitTime);
     const dischargeTime = timeOrBlank(req.body.dischargeTime);
     const billTime = timeOrBlank(req.body.billTime);
-    const gender = ['Male', 'Female'].includes(req.body.gender) ? req.body.gender : '';
+    const gender = ['Male', 'Female', 'Other'].includes(req.body.gender) ? req.body.gender : '';
     const remarks = String(req.body.remarks || '').trim();
 
     const existing = await prisma.hospitalFinalBill.findUnique({ where: { claimId: req.params.id } });
@@ -2264,7 +2301,7 @@ exports.upsertHospitalFinalBill = async (req, res) => {
           opdNo: req.body.opdNo || '', patientDob, patientAge, gender,
           indoorNo: req.body.indoorNo || '', roomType: req.body.roomType || '',
           admitTime, dischargeTime, billTime,
-          totalAmount, discount, finalAmount, remarks,
+          totalAmount, discount, finalAmount, remarks, ...ipdFields,
           createdById: req.user.id, updatedById: req.user.id,
           items: { create: items },
         },
@@ -2272,7 +2309,7 @@ exports.upsertHospitalFinalBill = async (req, res) => {
           billDate, opdNo: req.body.opdNo || '', patientDob, patientAge, gender,
           indoorNo: req.body.indoorNo || '', roomType: req.body.roomType || '',
           admitTime, dischargeTime, billTime,
-          totalAmount, discount, finalAmount, remarks,
+          totalAmount, discount, finalAmount, remarks, ...ipdFields,
           updatedById: req.user.id,
           items: { deleteMany: {}, create: items },
         },
@@ -2301,7 +2338,7 @@ exports.downloadHospitalFinalBillPdf = async (req, res) => {
         hospital: true,
         insuranceCompany: { select: { name: true } },
         tpa: { select: { name: true } },
-        finalBill: { include: { items: { orderBy: { srNo: 'asc' } } } },
+        finalBill: { include: { items: { orderBy: { srNo: 'asc' } }, createdBy: { select: { name: true } } } },
       },
     });
     if (!claim) return res.status(404).json({ message: 'Claim not found' });

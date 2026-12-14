@@ -1,5 +1,8 @@
 const { randomUUID } = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const prisma = require('../config/prisma');
+const { LETTERHEAD_TYPES } = require('../middleware/letterheadUpload');
 const { toResponse } = require('../utils/toResponse');
 const { getUserHospitalId, getReferenceHospitalIds } = require('../utils/hospitalScope');
 const { effectiveReference } = require('../utils/referenceVersions');
@@ -817,6 +820,88 @@ exports.addHospitalDoctor = async (req, res) => {
     });
     bustDropdownCache();
     res.status(201).json(toResponse(doctor));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// ── Final-bill letterhead ──────────────────────────────────────────────
+// One file per hospital (PNG / JPG header image or PDF), stored under
+// uploads/letterheads/ and printed on the hospital's final bills.
+const LETTERHEAD_PREFIX = 'letterheads/';
+const letterheadPath = (rel) => path.join(__dirname, '..', 'uploads', rel);
+const removeLetterheadFile = (rel) => {
+  if (!rel || !rel.startsWith(LETTERHEAD_PREFIX)) return;
+  fs.promises.unlink(letterheadPath(rel)).catch(() => {});
+};
+const letterheadResponse = (h) => ({
+  letterheadFile: h.letterheadFile,
+  letterheadName: h.letterheadName,
+  letterheadTopMm: h.letterheadTopMm,
+  letterheadBottomMm: h.letterheadBottomMm,
+});
+const clampMm = (v, fallback) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), 120) : fallback;
+};
+
+exports.uploadLetterhead = async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ message: 'Choose a PNG, JPG or PDF file' });
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id } });
+    if (!hospital) {
+      removeLetterheadFile(LETTERHEAD_PREFIX + req.file.filename);
+      return res.status(404).json({ message: 'Hospital not found' });
+    }
+    const updated = await prisma.hospital.update({
+      where: { id: hospital.id },
+      data: { letterheadFile: LETTERHEAD_PREFIX + req.file.filename, letterheadName: req.file.originalname },
+    });
+    if (hospital.letterheadFile !== updated.letterheadFile) removeLetterheadFile(hospital.letterheadFile);
+    res.json(letterheadResponse(updated));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+exports.removeLetterhead = async (req, res) => {
+  try {
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id } });
+    if (!hospital) return res.status(404).json({ message: 'Hospital not found' });
+    const updated = await prisma.hospital.update({ where: { id: hospital.id }, data: { letterheadFile: '', letterheadName: '' } });
+    removeLetterheadFile(hospital.letterheadFile);
+    res.json(letterheadResponse(updated));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// PDF letterheads only: space (mm) the bill leaves for its header / footer.
+exports.setLetterheadMargins = async (req, res) => {
+  try {
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id } });
+    if (!hospital) return res.status(404).json({ message: 'Hospital not found' });
+    const updated = await prisma.hospital.update({
+      where: { id: hospital.id },
+      data: {
+        letterheadTopMm: clampMm(req.body.letterheadTopMm, hospital.letterheadTopMm),
+        letterheadBottomMm: clampMm(req.body.letterheadBottomMm, hospital.letterheadBottomMm),
+      },
+    });
+    res.json(letterheadResponse(updated));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+exports.downloadLetterhead = async (req, res) => {
+  try {
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id }, select: { letterheadFile: true } });
+    if (!hospital?.letterheadFile) return res.status(404).json({ message: 'No letterhead uploaded' });
+    const file = letterheadPath(hospital.letterheadFile);
+    if (!fs.existsSync(file)) return res.status(404).json({ message: 'Letterhead file is missing — upload it again' });
+    res.setHeader('Content-Type', LETTERHEAD_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
+    fs.createReadStream(file).pipe(res);
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }

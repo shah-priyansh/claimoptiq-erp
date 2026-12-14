@@ -385,6 +385,15 @@ const previewAuthedPdf = async (path) => {
   }
 };
 export const previewMasterPreAuthForm = (base, id) => previewAuthedPdf(`${base}/${id}/preauth-form`);
+// Hospital final-bill letterhead (PNG / JPG / PDF).
+export const uploadHospitalLetterheadAPI = (id, file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return API.post(`/hospitals/${id}/letterhead`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+export const deleteHospitalLetterheadAPI = (id) => API.delete(`/hospitals/${id}/letterhead`);
+export const setHospitalLetterheadMarginsAPI = (id, data) => API.patch(`/hospitals/${id}/letterhead`, data);
+export const previewHospitalLetterhead = (id) => previewAuthedPdf(`/hospitals/${id}/letterhead`);
 // Cashless pre-auth: which form applies to an insurer/TPA pair + field catalogue.
 export const getPreAuthTemplateAPI = (params) => API.get('/claims/preauth-template', { params });
 // Opens the claim's pre-filled pre-auth form in a new tab.

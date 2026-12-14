@@ -9,6 +9,7 @@ import AmountInput from '../../components/AmountInput';
 import SearchableSelect from '../../components/ui/SearchableSelect';
 import { useAuth } from '../../context/AuthContext';
 import Loader from '../../components/ui/Loader';
+import HospitalLetterhead from './HospitalLetterhead';
 
 const BILLING_TYPE_OPTIONS = [
   { value: 'fixed_monthly',  label: 'Fixed Monthly' },
@@ -718,6 +719,10 @@ const HospitalForm = () => {
               <p className="text-xs text-gray-400 mt-1">
                 Starting number for this hospital's auto-generated Final Bill numbers — digit count sets the padding, e.g. "000" → 001, 002 … 010, 011…
               </p>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Final Bill Letterhead</label>
+              <HospitalLetterhead hospitalId={isEdit ? id : null} initial={form} />
             </div>
           </div>
         </div>

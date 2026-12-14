@@ -65,6 +65,14 @@ model Hospital {
   // seed + 1) and the zero-padding width, e.g. "000" -> "001", "002" ... A
   // blank value starts at "1" with no padding. See hospitalBillSequence.js.
   hospitalBillStartNo String                   @default("") @map("hospital_bill_start_no")
+  // Letterhead printed on this hospital's final bills: a PNG/JPG header
+  // image (drawn as the top band of every page) or a one-page PDF (used as
+  // the background of every page). Path is relative to uploads/. For a PDF,
+  // the bill keeps clear of its header / footer by these margins (mm).
+  letterheadFile      String                   @default("") @map("letterhead_file")
+  letterheadName      String                   @default("") @map("letterhead_name")
+  letterheadTopMm     Int                      @default(40) @map("letterhead_top_mm")
+  letterheadBottomMm  Int                      @default(20) @map("letterhead_bottom_mm")
   isActive            Boolean                  @default(true) @map("is_active")
   // Automatic WhatsApp payment reminders (schedule set in Settings → Payment
   // Reminder). Turn off to never auto-remind this hospital; manual sends still work.
@@ -950,9 +958,33 @@ model HospitalFinalBill {
   // semantically, same reasoning as admitTime/dischargeTime above.
   billTime        String    @default("") @map("bill_time")
   gender          String    @default("") @map("gender")
-  totalAmount     Float     @default(0) @map("total_amount")
-  discount        Float     @default(0)
-  finalAmount     Float     @default(0) @map("final_amount")
+  // IPD bill format fields (bill / patient / admission / payer details).
+  billType        String    @default("final") @map("bill_type") // final | estimate
+  invoiceNo       String    @default("") @map("invoice_no")
+  uhid            String    @default("")
+  roomNo          String    @default("") @map("room_no")
+  billedTo        String    @default("") @map("billed_to")
+  refDoctor       String    @default("") @map("ref_doctor")
+  procedureName   String    @default("") @map("procedure_name")
+  paymentType     String    @default("") @map("payment_type")
+  claimAuthNo     String    @default("") @map("claim_auth_no")
+  // totalAmount = gross (sum of items); discount = MOU discount in Rs
+  // (discountValue as Rs, or as % of gross when discountIsPercent);
+  // gstAmount = gstPercent of (gross - discount); finalAmount = net bill
+  // amount = gross - discount + gst. Patient payable = finalAmount -
+  // advancePaid; outstanding = payable - sum(payments).
+  totalAmount       Float   @default(0) @map("total_amount")
+  discount          Float   @default(0)
+  discountIsPercent Boolean @default(false) @map("discount_is_percent")
+  discountValue     Float   @default(0) @map("discount_value")
+  gstPercent        Float   @default(0) @map("gst_percent")
+  gstAmount         Float   @default(0) @map("gst_amount")
+  finalAmount       Float   @default(0) @map("final_amount")
+  advancePaid       Float   @default(0) @map("advance_paid")
+  // [{ date: 'YYYY-MM-DD', voucherNo, type, mode, amount }]
+  payments          Json    @default("[]")
+  // Prints "* Diet charges are not included in this bill".
+  dietNote          Boolean @default(true) @map("diet_note")
   remarks         String    @default("")
   createdById     String?   @map("created_by_id")
   updatedById     String?   @map("updated_by_id")
@@ -983,6 +1015,10 @@ model HospitalFinalBillItem {
   qtyIsPercent Boolean @default(false) @map("qty_is_percent")
   qtyValue     Float   @default(1) @map("qty_value")
   amount       Float   @default(0)
+  // IPD bill group (see utils/finalBillCategories.js) — Part B prints items
+  // grouped by it and Part A sums it. '' = infer from particulars.
+  category     String    @default("")
+  itemDate     DateTime? @map("item_date")
 
   bill HospitalFinalBill @relation(fields: [billId], references: [id], onDelete: Cascade)
 
