@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { createHospital, getHospitals, getHospital, updateHospital, setHospitalStatus, deleteHospital, deleteAllHospitals, bulkImportHospitals, addHospitalDoctor, uploadLetterhead, removeLetterhead, setLetterheadMargins, downloadLetterhead } = require('../controllers/hospitalController');
+const { createHospital, getHospitals, getHospital, updateHospital, setHospitalStatus, deleteHospital, deleteAllHospitals, bulkImportHospitals, addHospitalDoctor, uploadLetterhead, removeLetterhead, setLetterheadMargins, downloadLetterhead, uploadHospitalImage, removeHospitalImage, downloadHospitalImage } = require('../controllers/hospitalController');
 const letterheadUpload = require('../middleware/letterheadUpload');
+const hospitalImageUpload = require('../middleware/hospitalImageUpload');
 const { protect, checkPermission, checkAnyPermission } = require('../middleware/auth');
 
 router.use(protect);
@@ -37,6 +38,17 @@ router.route('/:id/letterhead')
   .post(checkPermission('hospitals', 'edit'), uploadLetterheadFile, uploadLetterhead)
   .patch(checkPermission('hospitals', 'edit'), setLetterheadMargins)
   .delete(checkPermission('hospitals', 'edit'), removeLetterhead);
+
+// Logo and sign & stamp (PNG / JPG), one of each per hospital.
+const uploadImageFile = (req, res, next) => hospitalImageUpload.single('file')(req, res, (err) => (
+  err ? res.status(400).json({ message: err.message }) : next()
+));
+[['logo', 'logo'], ['sign-stamp', 'signStamp']].forEach(([route, kind]) => {
+  router.route(`/:id/${route}`)
+    .get(checkPermission('hospitals', 'view'), downloadHospitalImage(kind))
+    .post(checkPermission('hospitals', 'edit'), uploadImageFile, uploadHospitalImage(kind))
+    .delete(checkPermission('hospitals', 'edit'), removeHospitalImage(kind));
+});
 
 router.route('/:id')
   .get(checkPermission('hospitals', 'view'), getHospital)

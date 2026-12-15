@@ -13,8 +13,14 @@
 //          one character per printed box; an array of segments continues the
 //          value onto the next row. Values longer than all boxes fall back to
 //          shrunk plain text across the first segment.
-const { PDFDocument, PDFDict, PDFName, StandardFonts, rgb } = require('pdf-lib');
+//
+// The hospital's sign & stamp image (Hospital.signStampFile) goes into each
+// of the form's hospital seal spots, listed per template in ./seals.js.
+const fs = require('fs');
+const path = require('path');
+const { PDFDocument, PDFDict, PDFName, StandardFonts, BlendMode, rgb } = require('pdf-lib');
 const { buildPreAuthValues } = require('./values');
+const SEALS = require('./seals');
 
 const INK = rgb(0.05, 0.1, 0.4);
 const DEFAULT_SIZE = 9;
@@ -181,6 +187,34 @@ const drawCells = (page, font, pl, text) => {
   }
 };
 
+// Embeds the hospital's sign & stamp (PNG / JPG under uploads/), or null.
+const embedSignStamp = async (doc, rel) => {
+  if (!rel) return null;
+  const file = path.join(__dirname, '..', '..', 'uploads', rel);
+  if (!fs.existsSync(file)) return null;
+  try {
+    const bytes = fs.readFileSync(file);
+    return /\.png$/i.test(rel) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  } catch {
+    return null;
+  }
+};
+
+// Fits the stamp inside [x, top, w, h], centred. Multiply blending lets the
+// form's lines and text show through the scan's white paper.
+const drawSeal = (page, img, [x, top, w, h]) => {
+  const scale = Math.min(w / img.width, h / img.height);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  page.drawImage(img, {
+    x: x + (w - dw) / 2,
+    y: pageTop(page) - top - h + (h - dh) / 2,
+    width: dw,
+    height: dh,
+    blendMode: BlendMode.Multiply,
+  });
+};
+
 // `pdfBytes` is the blank form to stamp — the template's built-in copy or the
 // master's uploaded one (only when its layout matches; see layoutMatches).
 const renderPreAuthPdf = async (claim, template, pdfBytes) => {
@@ -222,6 +256,12 @@ const renderPreAuthPdf = async (claim, template, pdfBytes) => {
     if (pl.clear) whiteOut(page, pl.clear);
     if (pl.cells) drawCells(page, font, pl, text);
     else drawText(page, font, pl, text);
+  }
+
+  const seals = SEALS[template.id] || [];
+  const stamp = seals.length ? await embedSignStamp(doc, claim.hospital?.signStampFile) : null;
+  if (stamp) {
+    for (const { p, box } of seals) if (pages[p]) drawSeal(pages[p], stamp, box);
   }
 
   return Buffer.from(await doc.save());

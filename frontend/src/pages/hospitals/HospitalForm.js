@@ -10,6 +10,7 @@ import SearchableSelect from '../../components/ui/SearchableSelect';
 import { useAuth } from '../../context/AuthContext';
 import Loader from '../../components/ui/Loader';
 import HospitalLetterhead from './HospitalLetterhead';
+import HospitalImageUpload from './HospitalImageUpload';
 
 const BILLING_TYPE_OPTIONS = [
   { value: 'fixed_monthly',  label: 'Fixed Monthly' },
@@ -723,6 +724,16 @@ const HospitalForm = () => {
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Final Bill Letterhead</label>
               <HospitalLetterhead hospitalId={isEdit ? id : null} initial={form} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Hospital Logo</label>
+              <HospitalImageUpload hospitalId={isEdit ? id : null} kind="logo" initial={form}
+                hint="Printed at the top of final bills when no letterhead is uploaded." />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Hospital Sign &amp; Stamp</label>
+              <HospitalImageUpload hospitalId={isEdit ? id : null} kind="sign-stamp" initial={form}
+                hint="Printed in the hospital seal spots on pre-auth forms and above the authorised signatory on final bills. Crop it close to the stamp." />
             </div>
           </div>
         </div>

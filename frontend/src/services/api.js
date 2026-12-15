@@ -394,6 +394,14 @@ export const uploadHospitalLetterheadAPI = (id, file) => {
 export const deleteHospitalLetterheadAPI = (id) => API.delete(`/hospitals/${id}/letterhead`);
 export const setHospitalLetterheadMarginsAPI = (id, data) => API.patch(`/hospitals/${id}/letterhead`, data);
 export const previewHospitalLetterhead = (id) => previewAuthedPdf(`/hospitals/${id}/letterhead`);
+// Hospital logo / sign & stamp images (PNG / JPG). `kind` is 'logo' or 'sign-stamp'.
+export const uploadHospitalImageAPI = (id, kind, file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return API.post(`/hospitals/${id}/${kind}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+export const deleteHospitalImageAPI = (id, kind) => API.delete(`/hospitals/${id}/${kind}`);
+export const previewHospitalImage = (id, kind) => previewAuthedPdf(`/hospitals/${id}/${kind}`);
 // Cashless pre-auth: which form applies to an insurer/TPA pair + field catalogue.
 export const getPreAuthTemplateAPI = (params) => API.get('/claims/preauth-template', { params });
 // Opens the claim's pre-filled pre-auth form in a new tab.

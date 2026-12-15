@@ -4,11 +4,18 @@
 // Part B detail break-up (items grouped by category group), payment
 // details, amount in words, signatures and terms.
 //
-// Letterhead (Hospital.letterheadFile, under uploads/):
-//   PNG / JPG — drawn as the top band of every page.
-//   PDF       — its first page becomes the background of every page; the
-//               bill keeps clear of it by letterheadTopMm / letterheadBottomMm.
-//   none      — a plain text header with the hospital's name and contacts.
+// Every bill is A4. Letterhead (Hospital.letterheadFile, under uploads/):
+//   PDF       — its first page, whatever its size, is fitted to A4 as the
+//               background of every page.
+//   PNG / JPG — a letterpad page (scan / photo, any resolution) is fitted to
+//               A4 the same way; only a wide header strip (wider than tall)
+//               is drawn as the top band instead.
+//   With a full-page letterhead the bill keeps clear of its header / footer
+//   by letterheadTopMm / letterheadBottomMm (common defaults 40 / 30 mm).
+//   none      — a plain text header with the hospital's logo (if uploaded),
+//               name and contacts.
+// The hospital's sign & stamp image (Hospital.signStampFile) is printed above
+// the Authorised Signatory line.
 const fs = require('fs');
 const path = require('path');
 const PDFKit = require('pdfkit');
@@ -50,6 +57,41 @@ const totalDays = (admit, discharge) => {
   return days > 0 ? String(days) : '';
 };
 
+// Opens a PNG / JPG under uploads/ for pdfkit, or null if missing / unreadable.
+const openUpload = (doc, rel) => {
+  if (!rel || !['.png', '.jpg', '.jpeg'].includes(path.extname(rel).toLowerCase())) return null;
+  const file = path.join(__dirname, '..', 'uploads', rel);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return doc.openImage(file);
+  } catch {
+    return null;
+  }
+};
+// Multiply blending: a scanned stamp's white paper drops out over the
+// letterhead / lines underneath instead of printing as a white box.
+const useMultiply = (doc) => {
+  if (!doc._multiplyGs) {
+    doc._multiplyGs = doc.ref({ Type: 'ExtGState', BM: 'Multiply' });
+    doc._multiplyGs.end();
+  }
+  doc.page.ext_gstates.GsMultiply = doc._multiplyGs;
+  doc.addContent('/GsMultiply gs');
+};
+// Fits `img` inside a w x h box (never upscaled past 2x), centred; returns the drawn size.
+const drawFitted = (doc, img, x, top, w, h, { align = 'center', valign = 'center', multiply = false } = {}) => {
+  const scale = Math.min(w / img.width, h / img.height, 2);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  const dx = align === 'left' ? x : x + (w - dw) / 2;
+  const dy = valign === 'bottom' ? top + h - dh : top + (h - dh) / 2;
+  doc.save();
+  if (multiply) useMultiply(doc);
+  doc.image(img, dx, dy, { width: dw, height: dh });
+  doc.restore();
+  return { w: dw, h: dh };
+};
+
 const PAYMENT_TYPES = { cashless: 'Cashless', cashless_anywhere: 'Cashless', reimbursement: 'Reimbursement' };
 
 const letterheadKind = (hospital) => {
@@ -77,10 +119,6 @@ const layoutBill = (claim, bill, hospital, letterhead) => new Promise((resolve, 
     const PAD = 28;
     const RIGHT = W - PAD;
     const CW = W - 2 * PAD;
-    const isPdfHead = letterhead?.type === 'pdf';
-    const topMargin = isPdfHead ? Math.max(20, (hospital.letterheadTopMm || 0) * MM) : 24;
-    const footerY = isPdfHead ? H - Math.max(14, (hospital.letterheadBottomMm || 0) * MM) - 12 : H - 20;
-    const LIMIT = footerY - 8;
 
     // ── Top of every page: letterhead image, or (first page only) a text header ──
     let image = null;
@@ -91,6 +129,15 @@ const layoutBill = (claim, bill, hospital, letterhead) => new Promise((resolve, 
         image = null;
       }
     }
+    // Anything but a wide header strip is a whole letterpad page.
+    const fullPageImage = !!image && image.height >= image.width;
+    const isPageHead = letterhead?.type === 'pdf' || fullPageImage;
+    const topMargin = isPageHead ? Math.max(20, (hospital.letterheadTopMm || 0) * MM) : 24;
+    const footerY = isPageHead ? H - Math.max(14, (hospital.letterheadBottomMm || 0) * MM) - 12 : H - 20;
+    const LIMIT = footerY - 8;
+    const logo = image || letterhead?.type === 'pdf' ? null : openUpload(doc, hospital?.logoFile);
+    const signStamp = openUpload(doc, hospital?.signStampFile);
+
     const imageBand = () => {
       const maxW = W - 24;
       const maxH = 150;
@@ -102,8 +149,14 @@ const layoutBill = (claim, bill, hospital, letterhead) => new Promise((resolve, 
     };
     const textHeader = () => {
       let y = 24;
+      // Logo on the left; the text stays centred on the page, clear of it.
+      const LOGO_W = 96;
+      const LOGO_H = 56;
+      const tx = logo ? PAD + LOGO_W + 8 : PAD;
+      const tw = logo ? CW - 2 * (LOGO_W + 8) : CW;
+      const logoH = logo ? drawFitted(doc, logo, PAD, y, LOGO_W, LOGO_H, { align: 'left', multiply: true }).h : 0;
       doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(16)
-        .text((hospital?.name || 'Hospital').toUpperCase(), PAD, y, { width: CW, align: 'center' });
+        .text((hospital?.name || 'Hospital').toUpperCase(), tx, y, { width: tw, align: 'center' });
       y = doc.y + 3;
       // Addresses often already contain city / state — don't repeat them.
       const addr = hospital?.address || '';
@@ -111,14 +164,18 @@ const layoutBill = (claim, bill, hospital, letterhead) => new Promise((resolve, 
         .filter((p) => p && !addr.toLowerCase().includes(String(p).toLowerCase())).join(', ');
       const addrLine = [addr, extra].filter(Boolean).join(', ');
       doc.fillColor(C.body).font('Helvetica').fontSize(8.5);
-      if (addrLine) { doc.text(`Address: ${addrLine}`, PAD, y, { width: CW, align: 'center' }); y = doc.y + 2; }
+      if (addrLine) { doc.text(`Address: ${addrLine}`, tx, y, { width: tw, align: 'center' }); y = doc.y + 2; }
       const contacts = [hospital?.phone && `Mo. No: ${hospital.phone}`, hospital?.email && `Email: ${hospital.email}`].filter(Boolean).join('     ');
-      if (contacts) { doc.text(contacts, PAD, y, { width: CW, align: 'center' }); y = doc.y + 2; }
-      y += 6;
+      if (contacts) { doc.text(contacts, tx, y, { width: tw, align: 'center' }); y = doc.y + 2; }
+      y = Math.max(y, 24 + logoH) + 6;
       doc.lineWidth(1).strokeColor(C.ink).moveTo(PAD, y).lineTo(RIGHT, y).stroke();
       return y + 8;
     };
     const pageTop = (first) => {
+      if (fullPageImage) {
+        doc.image(image, 0, 0, { width: W, height: H });
+        return topMargin;
+      }
       if (image) return imageBand();
       if (letterhead?.type === 'pdf') return topMargin;
       return first ? textHeader() : 24;
@@ -323,17 +380,19 @@ const layoutBill = (claim, bill, hospital, letterhead) => new Promise((resolve, 
     if (bill.remarks) para(`Remarks / Discount Note: ${bill.remarks}`);
     if (bill.dietNote) para('* Diet charges are not included in this bill.', { size: 8, color: C.body });
 
-    // ── Signatures ──
+    // ── Signatures (hospital sign & stamp above the authorised signatory) ──
     y += 6;
-    ensure(62);
+    const sigLine = signStamp ? 84 : 38;
+    ensure(sigLine + 24);
     const sigW = CW / 3;
     const clerk = bill.createdBy?.name ? `Billing Clerk (Entry By: ${bill.createdBy.name})` : 'Billing Clerk (Entry By)';
     ['Patient / Attendant Signature', clerk, 'Authorised Signatory (Hospital Seal)'].forEach((label, i) => {
       const x = PAD + i * sigW;
-      doc.lineWidth(0.6).strokeColor(C.line).moveTo(x + 10, y + 38).lineTo(x + sigW - 10, y + 38).stroke();
-      doc.fillColor(C.body).font('Helvetica').fontSize(7.5).text(label, x + 6, y + 42, { width: sigW - 12, align: 'center' });
+      if (i === 2 && signStamp) drawFitted(doc, signStamp, x + 10, y, sigW - 20, sigLine - 2, { valign: 'bottom', multiply: true });
+      doc.lineWidth(0.6).strokeColor(C.line).moveTo(x + 10, y + sigLine).lineTo(x + sigW - 10, y + sigLine).stroke();
+      doc.fillColor(C.body).font('Helvetica').fontSize(7.5).text(label, x + 6, y + sigLine + 4, { width: sigW - 12, align: 'center' });
     });
-    y += 62;
+    y += sigLine + 24;
 
     // ── Terms & conditions ──
     const terms = [

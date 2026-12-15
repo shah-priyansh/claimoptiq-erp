@@ -72,7 +72,14 @@ model Hospital {
   letterheadFile      String                   @default("") @map("letterhead_file")
   letterheadName      String                   @default("") @map("letterhead_name")
   letterheadTopMm     Int                      @default(40) @map("letterhead_top_mm")
-  letterheadBottomMm  Int                      @default(20) @map("letterhead_bottom_mm")
+  letterheadBottomMm  Int                      @default(30) @map("letterhead_bottom_mm")
+  // Hospital logo (final bill header when there's no letterhead) and the
+  // signature + seal image printed in the hospital's sign / seal spots on
+  // final bills and pre-auth forms. PNG / JPG, paths relative to uploads/.
+  logoFile            String                   @default("") @map("logo_file")
+  logoName            String                   @default("") @map("logo_name")
+  signStampFile       String                   @default("") @map("sign_stamp_file")
+  signStampName       String                   @default("") @map("sign_stamp_name")
   isActive            Boolean                  @default(true) @map("is_active")
   // Automatic WhatsApp payment reminders (schedule set in Settings → Payment
   // Reminder). Turn off to never auto-remind this hospital; manual sends still work.

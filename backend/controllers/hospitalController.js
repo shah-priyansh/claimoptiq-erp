@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const prisma = require('../config/prisma');
 const { LETTERHEAD_TYPES } = require('../middleware/letterheadUpload');
+const { IMAGE_TYPES } = require('../middleware/hospitalImageUpload');
 const { toResponse } = require('../utils/toResponse');
 const { getUserHospitalId, getReferenceHospitalIds } = require('../utils/hospitalScope');
 const { effectiveReference } = require('../utils/referenceVersions');
@@ -901,6 +902,69 @@ exports.downloadLetterhead = async (req, res) => {
     const file = letterheadPath(hospital.letterheadFile);
     if (!fs.existsSync(file)) return res.status(404).json({ message: 'Letterhead file is missing — upload it again' });
     res.setHeader('Content-Type', LETTERHEAD_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
+    fs.createReadStream(file).pipe(res);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// ── Logo and sign & stamp images ───────────────────────────────────────
+// One PNG / JPG of each per hospital, stored under uploads/hospital-images/.
+// The logo heads final bills printed without a letterhead; the sign & stamp
+// goes in the hospital seal / authorised signatory spots on final bills and
+// pre-auth forms.
+const IMAGE_PREFIX = 'hospital-images/';
+const IMAGE_FIELDS = {
+  logo: { file: 'logoFile', name: 'logoName', label: 'logo' },
+  signStamp: { file: 'signStampFile', name: 'signStampName', label: 'sign & stamp' },
+};
+const removeImageFile = (rel) => {
+  if (!rel || !rel.startsWith(IMAGE_PREFIX)) return;
+  fs.promises.unlink(letterheadPath(rel)).catch(() => {});
+};
+const imageResponse = (h, f) => ({ [f.file]: h[f.file], [f.name]: h[f.name] });
+
+exports.uploadHospitalImage = (kind) => async (req, res) => {
+  const f = IMAGE_FIELDS[kind];
+  try {
+    if (!req.file) return res.status(400).json({ message: 'Choose a PNG or JPG file' });
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id } });
+    if (!hospital) {
+      removeImageFile(IMAGE_PREFIX + req.file.filename);
+      return res.status(404).json({ message: 'Hospital not found' });
+    }
+    const updated = await prisma.hospital.update({
+      where: { id: hospital.id },
+      data: { [f.file]: IMAGE_PREFIX + req.file.filename, [f.name]: req.file.originalname },
+    });
+    if (hospital[f.file] !== updated[f.file]) removeImageFile(hospital[f.file]);
+    res.json(imageResponse(updated, f));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+exports.removeHospitalImage = (kind) => async (req, res) => {
+  const f = IMAGE_FIELDS[kind];
+  try {
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id } });
+    if (!hospital) return res.status(404).json({ message: 'Hospital not found' });
+    const updated = await prisma.hospital.update({ where: { id: hospital.id }, data: { [f.file]: '', [f.name]: '' } });
+    removeImageFile(hospital[f.file]);
+    res.json(imageResponse(updated, f));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+exports.downloadHospitalImage = (kind) => async (req, res) => {
+  const f = IMAGE_FIELDS[kind];
+  try {
+    const hospital = await prisma.hospital.findUnique({ where: { id: req.params.id }, select: { [f.file]: true } });
+    if (!hospital?.[f.file]) return res.status(404).json({ message: `No ${f.label} uploaded` });
+    const file = letterheadPath(hospital[f.file]);
+    if (!fs.existsSync(file)) return res.status(404).json({ message: `The ${f.label} file is missing — upload it again` });
+    res.setHeader('Content-Type', IMAGE_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
     fs.createReadStream(file).pipe(res);
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });

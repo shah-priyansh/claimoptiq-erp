@@ -5,20 +5,21 @@ import {
   setHospitalLetterheadMarginsAPI, previewHospitalLetterhead,
 } from '../../services/api';
 
-// Letterhead printed on this hospital's final bills. A PNG / JPG becomes the
-// top band of every page; a PDF becomes the page background, with the bill
-// kept clear of its header / footer by the two margins below. Saved
+// Letterhead printed on this hospital's final bills. Bills are always A4: a
+// PDF or a letterpad scan / photo (PNG / JPG) is fitted to the A4 page as its
+// background, with the bill kept clear of its header / footer by the two
+// margins below (common defaults suit most letterheads); a wide PNG / JPG
+// header strip is drawn as the top band of every page instead. Saved
 // straight away (separately from the hospital form's Save button).
 const HospitalLetterhead = ({ hospitalId, initial }) => {
   const [lh, setLh] = useState({
     letterheadFile: initial?.letterheadFile || '',
     letterheadName: initial?.letterheadName || '',
     letterheadTopMm: initial?.letterheadTopMm ?? 40,
-    letterheadBottomMm: initial?.letterheadBottomMm ?? 20,
+    letterheadBottomMm: initial?.letterheadBottomMm ?? 30,
   });
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
-  const isPdf = /\.pdf$/i.test(lh.letterheadFile);
 
   if (!hospitalId) {
     return <p className="text-xs text-gray-400">Save the hospital first, then upload its letterhead.</p>;
@@ -96,14 +97,14 @@ const HospitalLetterhead = ({ hospitalId, initial }) => {
         )}
         <input ref={fileRef} type="file" accept=".png,.jpg,.jpeg,.pdf" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
       </div>
-      {isPdf && (
+      {lh.letterheadFile && (
         <div className="flex flex-wrap gap-4">
           {mmInput('letterheadTopMm', 'Header space')}
           {mmInput('letterheadBottomMm', 'Footer space')}
         </div>
       )}
       <p className="text-xs text-gray-400">
-        PNG / JPG: printed as the top band of every bill page. PDF: used as the full page background — set the space its header and footer take so the bill doesn't overlap them. No letterhead prints the hospital name and contacts.
+        Upload the hospital's letterpad as a PDF or a scan / photo (PNG / JPG) of any size — final bills are always printed on A4 with the letterpad fitted to the page. The header / footer space defaults (40 / 30 mm) suit most letterpads; increase them only if the bill overlaps the letterpad's header or footer. A wide header strip prints as the top band instead. No letterhead prints the hospital logo, name and contacts.
       </p>
     </div>
   );
