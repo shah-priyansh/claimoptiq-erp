@@ -44,6 +44,12 @@ const CLAIM_TYPE_DROPDOWN_BADGE = {
   reimbursement:     'bg-blue-50 text-blue-700',
   grievance:         'bg-orange-50 text-orange-700',
 };
+// Whole-row tint so rejected and settlement-pending claims stand out in the
+// list at a glance. `bar` is a left accent stripe on the first cell/card.
+const ROW_HIGHLIGHT = {
+  claim_rejected:                 { bg: 'bg-red-50 hover:bg-red-100',       bar: 'border-l-4 border-l-red-500' },
+  claim_settlement_under_process: { bg: 'bg-yellow-50 hover:bg-yellow-100', bar: 'border-l-4 border-l-yellow-400' },
+};
 const CLAIM_TYPE_OPTIONS = Object.entries(CLAIM_TYPE_CONFIG).map(([value, c]) => ({
   value, label: c.label, badgeClass: CLAIM_TYPE_DROPDOWN_BADGE[value],
 }));
@@ -1506,7 +1512,7 @@ const ClaimList = () => {
             <div className="divide-y divide-gray-100">
               {claims.map((c) => (
                 <div key={c._id}
-                  className={`p-4 active:bg-gray-50 cursor-pointer ${stickerMode && stickerSelectedIds.includes(c._id) ? 'bg-indigo-50' : ''}`}
+                  className={`p-4 active:bg-gray-50 cursor-pointer ${stickerMode && stickerSelectedIds.includes(c._id) ? 'bg-indigo-50' : ROW_HIGHLIGHT[c.status] ? `${ROW_HIGHLIGHT[c.status].bg} ${ROW_HIGHLIGHT[c.status].bar}` : ''}`}
                   onClick={() => stickerMode ? toggleStickerSelect(c) : navigate(`/claims/${c._id}`)}>
                   <div className="flex items-start justify-between gap-2 mb-1.5">
                     <div className="flex items-start gap-2 min-w-0">
@@ -1589,9 +1595,9 @@ const ClaimList = () => {
                 <tr><td colSpan={3 + visibleColumns.length} className="py-8 text-center text-gray-400">No claims found</td></tr>
               ) : claims.map((c, rowIdx) => (
                 <tr key={c._id}
-                  className={`hover:bg-gray-50 cursor-pointer ${stickerMode && stickerSelectedIds.includes(c._id) ? 'bg-indigo-50 hover:bg-indigo-50' : ''}`}
+                  className={`cursor-pointer ${stickerMode && stickerSelectedIds.includes(c._id) ? 'bg-indigo-50 hover:bg-indigo-50' : ROW_HIGHLIGHT[c.status]?.bg || 'hover:bg-gray-50'}`}
                   onClick={() => stickerMode ? toggleStickerSelect(c) : navigate(`/claims/${c._id}`)}>
-                  <td className="py-3 px-3 text-sm text-gray-500 align-top">
+                  <td className={`py-3 px-3 text-sm text-gray-500 align-top ${ROW_HIGHLIGHT[c.status]?.bar || ''}`}>
                     {stickerMode ? (
                       <input type="checkbox" checked={stickerSelectedIds.includes(c._id)}
                         onChange={() => toggleStickerSelect(c)} onClick={e => e.stopPropagation()}
