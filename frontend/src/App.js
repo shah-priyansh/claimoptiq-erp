@@ -15,6 +15,7 @@ import TermsConditions from './pages/legal/TermsConditions';
 import Dashboard from './pages/dashboard/Dashboard';
 import HospitalList from './pages/hospitals/HospitalList';
 import HospitalForm from './pages/hospitals/HospitalForm';
+import ProposalBuilder from './pages/proposals/ProposalBuilder';
 import InsuranceList from './pages/insurance/InsuranceList';
 import TPAList from './pages/tpa/TPAList';
 import ReferenceList from './pages/references/ReferenceList';
@@ -81,6 +82,8 @@ function App() {
             <Route path="/hospitals/new" element={<ProtectedRoute module="hospitals" requireManage><HospitalForm /></ProtectedRoute>} />
             <Route path="/hospitals/:id" element={<ProtectedRoute module="hospitals" requireManage><HospitalForm /></ProtectedRoute>} />
             <Route path="/hospitals/:id/edit" element={<ProtectedRoute module="hospitals" requireManage><HospitalForm /></ProtectedRoute>} />
+            <Route path="/hospitals/:id/proposal" element={<ProtectedRoute module="hospitals" requireManage internalOnly><ProposalBuilder /></ProtectedRoute>} />
+            <Route path="/proposals" element={<ProtectedRoute module="hospitals" requireManage internalOnly><ProposalBuilder /></ProtectedRoute>} />
             <Route path="/insurance" element={<ProtectedRoute module="insurance" requireManage><InsuranceList /></ProtectedRoute>} />
             <Route path="/tpa" element={<ProtectedRoute module="tpa" requireManage><TPAList /></ProtectedRoute>} />
             <Route path="/references" element={<ProtectedRoute module="references" requireManage><ReferenceList /></ProtectedRoute>} />

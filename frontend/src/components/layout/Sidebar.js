@@ -25,6 +25,7 @@ import {
   HiOutlineCollection,
   HiOutlineDatabase,
   HiOutlineClipboardCheck,
+  HiOutlineDocumentDuplicate,
 } from 'react-icons/hi';
 
 // Sub-nav items grouped under "Billing & Accounts".
@@ -42,6 +43,7 @@ const billingItems = [
 const masterItems = [
   { to: '/parties',    label: 'Parties',    icon: HiOutlineUserGroup,      module: 'parties' },
   { to: '/hospitals',  label: 'Hospitals',  icon: HiOutlineOfficeBuilding, module: 'hospitals' },
+  { to: '/proposals',  label: 'Proposals',  icon: HiOutlineDocumentDuplicate, module: 'hospitals' },
   { to: '/insurance',  label: 'Insurance',  icon: HiOutlineShieldCheck,    module: 'insurance' },
   { to: '/tpa',        label: 'TPA',        icon: HiOutlineClipboardList,  module: 'tpa' },
   { to: '/references', label: 'References', icon: HiOutlineTag,            module: 'references' },

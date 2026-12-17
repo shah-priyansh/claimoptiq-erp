@@ -13,6 +13,7 @@ const STATIC_TITLES = {
   '/hospital-final-bills':   'Hospital Final Bills',
   '/hospitals':              'Hospitals',
   '/hospitals/new':          'New Hospital',
+  '/proposals':              'Proposal Generator',
   '/insurance':              'Insurance',
   '/tpa':                    'TPA',
   '/references':             'References',
@@ -50,6 +51,7 @@ const getPageTitle = (pathname) => {
   if (/^\/claims\/[^/]+\/edit$/.test(pathname))    return 'Edit Claim';
   if (/^\/claims\/[^/]+$/.test(pathname))          return 'Claim Detail';
   if (/^\/hospitals\/[^/]+\/edit$/.test(pathname)) return 'Edit Hospital';
+  if (/^\/hospitals\/[^/]+\/proposal$/.test(pathname)) return 'Proposal Generator';
   if (/^\/hospitals\/[^/]+$/.test(pathname))       return 'Hospital Detail';
   if (/^\/roles\/[^/]+\/edit$/.test(pathname))     return 'Edit Role';
   if (/^\/invoices\/[^/]+$/.test(pathname))        return 'Invoice Detail';

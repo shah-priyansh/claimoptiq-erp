@@ -513,4 +513,12 @@ export const getNotificationsAPI = () => API.get('/notifications');
 export const markNotificationReadAPI = (id) => API.patch(`/notifications/${id}/read`);
 export const markAllNotificationsReadAPI = () => API.patch('/notifications/read-all');
 
+// Proposals (Hospital-wise Service Proposal PDF)
+export const getProposalDefaultsAPI = () => API.get('/proposals/defaults');
+export const updateProposalDefaultsAPI = (data) => API.put('/proposals/defaults', data);
+export const getHospitalProposalAPI = (hospitalId, params) => API.get(`/proposals/hospital/${hospitalId}`, { params });
+export const saveHospitalProposalAPI = (hospitalId, data) => API.put(`/proposals/hospital/${hospitalId}`, data);
+export const generateProposalPdfAPI = (data, download = false) =>
+  API.post(`/proposals/pdf${download ? '?download=1' : ''}`, data, { responseType: 'blob' });
+
 export default API;

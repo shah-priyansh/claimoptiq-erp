@@ -6,7 +6,7 @@ import { getHospitalsAPI, setHospitalStatusAPI, deleteHospitalAPI, deleteAllHosp
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { toast } from 'react-toastify';
-import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineSearch, HiOutlineOfficeBuilding, HiOutlineUpload, HiOutlineChatAlt2 } from 'react-icons/hi';
+import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineSearch, HiOutlineOfficeBuilding, HiOutlineUpload, HiOutlineChatAlt2, HiOutlineDocumentDuplicate } from 'react-icons/hi';
 import WhatsAppSendModal from '../../components/common/WhatsAppSend';
 import MasterImportModal from '../../components/master/MasterImportModal';
 import PaginationBar from '../../components/ui/PaginationBar';
@@ -224,6 +224,15 @@ const HospitalList = () => {
                       <div className="flex gap-1 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
                         {can('hospitals', 'edit') && (
                           <button
+                            onClick={() => navigate(`/hospitals/${h._id}/proposal`)}
+                            title="Generate Proposal"
+                            className="p-2.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                          >
+                            <HiOutlineDocumentDuplicate className="w-4 h-4" />
+                          </button>
+                        )}
+                        {can('hospitals', 'edit') && (
+                          <button
                             onClick={() => navigate(`/hospitals/${h._id}/edit`)}
                             className="p-2.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg"
                           >
@@ -328,6 +337,15 @@ const HospitalList = () => {
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                        {can('hospitals', 'edit') && (
+                          <button
+                            onClick={() => navigate(`/hospitals/${h._id}/proposal`)}
+                            title="Generate Proposal PDF"
+                            className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                          >
+                            <HiOutlineDocumentDuplicate className="w-4 h-4" />
+                          </button>
+                        )}
                         {canSendReport && (
                           <button
                             onClick={() => setReportFor(h)}

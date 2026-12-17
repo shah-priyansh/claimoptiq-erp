@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { createHospitalAPI, updateHospitalAPI, getHospitalAPI, getHospitalsAPI, getInsuranceAPI, getBillingServiceNamesAPI, getReferencesAPI, getTPAAPI } from '../../services/api';
 import { toast } from 'react-toastify';
-import { HiOutlinePlus, HiOutlineTrash, HiOutlineUserCircle } from 'react-icons/hi';
+import { HiOutlinePlus, HiOutlineTrash, HiOutlineUserCircle, HiOutlineDocumentDuplicate } from 'react-icons/hi';
 import { isValidEmail, isValidPhone, isValidPincode, onPhoneInput, inputCls } from '../../utils/validators';
 import { formatINR } from '../../utils/format';
 import AmountInput from '../../components/AmountInput';
@@ -1488,15 +1488,23 @@ const HospitalForm = () => {
         })()}
 
         {/* Actions */}
-        <div className="flex items-center gap-3">
-          <button type="submit" disabled={loading}
-            className="bg-primary-600 hover:bg-primary-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
-            {loading ? 'Saving...' : isEdit ? 'Update Hospital' : 'Create Hospital'}
-          </button>
-          <button type="button" onClick={() => navigate('/hospitals')}
-            className="bg-white border border-gray-300 text-gray-700 px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
-            Cancel
-          </button>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <button type="submit" disabled={loading}
+              className="bg-primary-600 hover:bg-primary-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
+              {loading ? 'Saving...' : isEdit ? 'Update Hospital' : 'Create Hospital'}
+            </button>
+            <button type="button" onClick={() => navigate('/hospitals')}
+              className="bg-white border border-gray-300 text-gray-700 px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
+              Cancel
+            </button>
+          </div>
+          {isEdit && (
+            <button type="button" onClick={() => navigate(`/hospitals/${id}/proposal`)}
+              className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors">
+              <HiOutlineDocumentDuplicate className="w-4 h-4" /> Generate Proposal
+            </button>
+          )}
         </div>
       </form>
     </div>
