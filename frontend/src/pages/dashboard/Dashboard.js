@@ -36,7 +36,7 @@ import SearchableSelect from '../../components/ui/SearchableSelect';
 import {
   formatCompactINR,
   formatFullINR,
-  GradientCard,
+  SectionCard,
   Sparkline,
   CollectionDonut,
   ClaimStatusDonut,
@@ -80,32 +80,34 @@ const formatAsOf = (iso) => {
   return `${dd}-${mm}-${yyyy} ${hh}:${min}`;
 };
 
-const CASHLESS_STAGE_STYLES = {
-  under_process:   'bg-sky-50/90 border-sky-200 text-sky-900',
-  query_hospital:  'bg-amber-50/90 border-amber-200 text-amber-900',
-  initial_awaited: 'bg-purple-50/90 border-purple-200 text-purple-900',
-  initial_done:    'bg-cyan-50/90 border-cyan-200 text-cyan-900',
-  final_awaited:   'bg-indigo-50/90 border-indigo-200 text-indigo-900',
-  final_approval:  'bg-emerald-50/90 border-emerald-200 text-emerald-900',
-  rejected:        'bg-rose-50/90 border-rose-200 text-rose-900',
+// Maps pipeline stage keys to ClaimOptiq's statusCardStyle color keys so the
+// pipeline uses the exact same pastel + left-stripe palette as Status Breakdown.
+const CASHLESS_STAGE_COLORS = {
+  under_process: 'blue',
+  query_hospital: 'yellow',
+  initial_awaited: 'purple',
+  initial_done: 'teal',
+  final_awaited: 'indigo',
+  final_approval: 'green',
+  rejected: 'red',
 };
 
-const REIMB_STAGE_STYLES = {
-  docs_pending:   'bg-orange-50/90 border-orange-200 text-orange-900',
-  file_submitted: 'bg-teal-50/90 border-teal-200 text-teal-900',
-  under_process:  'bg-sky-50/90 border-sky-200 text-sky-900',
-  query_received: 'bg-amber-50/90 border-amber-200 text-amber-900',
-  approved:       'bg-cyan-50/90 border-cyan-200 text-cyan-900',
-  settled:        'bg-emerald-50/90 border-emerald-200 text-emerald-900',
-  rejected:       'bg-rose-50/90 border-rose-200 text-rose-900',
+const REIMB_STAGE_COLORS = {
+  docs_pending: 'orange',
+  file_submitted: 'teal',
+  under_process: 'blue',
+  query_received: 'yellow',
+  approved: 'indigo',
+  settled: 'green',
+  rejected: 'red',
 };
 
-const JOURNEY_GRADIENTS = [
-  'from-indigo-500 to-violet-500',
-  'from-blue-500 to-sky-500',
-  'from-purple-500 to-fuchsia-500',
-  'from-cyan-500 to-teal-500',
-  'from-emerald-500 to-green-500',
+const JOURNEY_BAR_COLORS = [
+  'bg-primary-500',
+  'bg-blue-500',
+  'bg-indigo-500',
+  'bg-teal-500',
+  'bg-green-600',
 ];
 
 const CLAIM_TYPE_OPTIONS = [
@@ -151,11 +153,11 @@ const DetailModal = ({ detail, onClose, onNavigate }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl ring-1 ring-black/5 w-full max-w-lg flex flex-col max-h-[85vh] overflow-hidden"
+        className="bg-white rounded-2xl shadow-2xl ring-1 ring-black/5 w-full max-w-lg flex flex-col max-h-[85vh] overflow-hidden animate-[modalIn_0.18s_ease-out]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4 border-b border-gray-100">
@@ -284,11 +286,9 @@ const Dashboard = () => {
   const [hospitals, setHospitals] = useState([]);
   const [insurers, setInsurers] = useState([]);
 
-  // Breakdown tabs & sort
   const [breakdownTab, setBreakdownTab] = useState('byHospital');
   const [breakdownSort, setBreakdownSort] = useState({ field: 'billed', dir: 'desc' });
 
-  // Account / Admin collapsible section
   const [adminOpen, setAdminOpen] = useState(false);
   const [showFinance, setShowFinance] = useState(false);
   const [openKey, setOpenKey] = useState(null);
@@ -348,7 +348,6 @@ const Dashboard = () => {
     setFilters((f) => ({ ...f, preset, dateFrom, dateTo }));
   };
 
-  // Navigate to Claims list carrying active dashboard filters + drill-down params.
   const drillToClaims = (extra = {}) => {
     const q = new URLSearchParams();
     if (filters.hospital) q.set('hospital', filters.hospital);
@@ -365,7 +364,10 @@ const Dashboard = () => {
 
   const analytics = stats?.analytics || {};
   const counts = analytics.counts || {};
-  const pipelines = analytics.pipelines || { cashless: { total: 0, stages: [], stageNotSet: 0, otherStatus: 0 }, reimbursement: { total: 0, stages: [], stageNotSet: 0, otherStatus: 0 } };
+  const pipelines = analytics.pipelines || {
+    cashless: { total: 0, stages: [], stageNotSet: 0, otherStatus: 0 },
+    reimbursement: { total: 0, stages: [], stageNotSet: 0, otherStatus: 0 },
+  };
   const fileTrackers = analytics.fileTrackers || {};
   const kpis = analytics.kpis || {};
   const moneyFlow = analytics.moneyFlow || {};
@@ -417,7 +419,6 @@ const Dashboard = () => {
     return <Loader label="Loading Claim Dashboard…" className="h-64" />;
   }
 
-  // Legacy Account / Admin modal data
   const ms = stats?.monthlyStats || {};
   const fin = finance?.thisMonth || {};
   const profitVal = fin.profit || 0;
@@ -510,13 +511,13 @@ const Dashboard = () => {
   const maxBreakdownBilled = Math.max(1, ...activeBreakdownRows.map((r) => r.billed || 0));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
 
       {/* Upload CTA for Hospital Users */}
       {canViewModule('document_submissions') && user?.hospital && (
         <button
           onClick={() => navigate('/documents/upload')}
-          className="w-full bg-gradient-to-r from-primary-600 to-primary-500 rounded-2xl p-5 flex items-center justify-between text-white hover:from-primary-700 hover:to-primary-600 shadow-md shadow-primary-200 hover:shadow-lg transition-all duration-200"
+          className="w-full bg-gradient-to-r from-primary-600 to-primary-500 rounded-2xl p-5 flex items-center justify-between text-white hover:from-primary-700 hover:to-primary-600 shadow-md shadow-primary-200 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200"
         >
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -533,20 +534,17 @@ const Dashboard = () => {
         </button>
       )}
 
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-gray-900">
-          <span className="text-blue-600">Claim</span> Dashboard
-        </h1>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Data as of {formatAsOf(analytics.generatedAt)} | {counts.total || 0} claims in this view ({cashlessViewCount} cashless, {reimbViewCount} reimbursement)
-        </p>
-      </div>
+      {/* Filter Card + Live Summary Line */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Claim Overview</p>
+          <p className="text-xs text-gray-400">
+            Data as of <span className="font-medium text-gray-600">{formatAsOf(analytics.generatedAt)}</span> ·{' '}
+            <span className="font-semibold text-gray-700">{counts.total || 0}</span> claims ({cashlessViewCount} cashless, {reimbViewCount} reimbursement)
+          </p>
+        </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Quick Presets */}
           {[
             { id: 'all_time', label: 'All time' },
             { id: 'this_month', label: 'This month' },
@@ -557,30 +555,29 @@ const Dashboard = () => {
               key={p.id}
               type="button"
               onClick={() => applyPreset(p.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                 filters.preset === p.id
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  ? 'bg-primary-600 text-white border-primary-600 shadow-sm shadow-primary-200'
+                  : 'bg-white text-gray-600 border-gray-200 hover:bg-primary-50 hover:text-primary-700 hover:border-primary-200'
               }`}
             >
               {p.label}
             </button>
           ))}
 
-          {/* Custom Date Range */}
           <input
             type="date"
             value={filters.dateFrom}
             onChange={(e) => setFilters((f) => ({ ...f, preset: 'custom', dateFrom: e.target.value }))}
             aria-label="From date"
-            className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-700 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
           />
           <input
             type="date"
             value={filters.dateTo}
             onChange={(e) => setFilters((f) => ({ ...f, preset: 'custom', dateTo: e.target.value }))}
             aria-label="To date"
-            className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-700 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
           />
 
           {!isHospitalUser && (
@@ -613,7 +610,7 @@ const Dashboard = () => {
             <select
               value={filters.claimType}
               onChange={(e) => setFilters((f) => ({ ...f, claimType: e.target.value }))}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
             >
               {CLAIM_TYPE_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
@@ -625,7 +622,7 @@ const Dashboard = () => {
             type="button"
             onClick={() => fetchDashboard(filters, true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-sm shadow-primary-200 transition-colors disabled:opacity-60"
           >
             <HiOutlineRefresh className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
@@ -634,107 +631,117 @@ const Dashboard = () => {
       </div>
 
       {/* Live Claim Pipeline */}
-      <GradientCard title="Live Claim Pipeline" subtitle="Latest stages · click any box to view">
+      <SectionCard title="Live Claim Pipeline" subtitle="Latest stages · click any box to view">
         <div className="space-y-5">
           {/* Cashless Pipeline */}
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Cashless Claims</span>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 tabular-nums">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Cashless Claims</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 tabular-nums">
                 {pipelines.cashless.total} Claims
               </span>
             </div>
             <div className="overflow-x-auto pb-1">
               <div className="flex items-stretch gap-1.5 min-w-[780px]">
-                {pipelines.cashless.stages.map((st, idx) => (
-                  <React.Fragment key={st.key}>
-                    <button
-                      type="button"
-                      onClick={() => drillToClaims({
-                        claimType: 'cashless,cashless_anywhere',
-                        status: st.statuses.join(','),
-                        viewLabel: `Cashless · ${st.label}`,
-                      })}
-                      className={`flex-1 min-w-[100px] rounded-xl border px-2.5 py-3 text-center transition-all hover:shadow-md hover:-translate-y-0.5 ${CASHLESS_STAGE_STYLES[st.key] || 'bg-gray-50 border-gray-200'}`}
-                    >
-                      <p className="text-xl font-extrabold tabular-nums leading-none text-gray-900">{st.count}</p>
-                      <p className="text-[9.5px] font-bold uppercase tracking-wide mt-2 leading-tight">{st.label}</p>
-                      {st.amount > 0 && (
-                        <p className="text-[10px] font-semibold mt-1 opacity-80 tabular-nums">{formatCompactINR(st.amount)}</p>
+                {pipelines.cashless.stages.map((st, idx) => {
+                  const c = statusCardStyle(CASHLESS_STAGE_COLORS[st.key] || 'gray');
+                  return (
+                    <React.Fragment key={st.key}>
+                      <button
+                        type="button"
+                        onClick={() => drillToClaims({
+                          claimType: 'cashless,cashless_anywhere',
+                          status: st.statuses.join(','),
+                          viewLabel: `Cashless · ${st.label}`,
+                        })}
+                        style={{ backgroundColor: c.bg }}
+                        className="relative flex-1 min-w-[100px] rounded-xl border border-transparent hover:shadow-sm hover:scale-[1.02] active:scale-100 transition-all duration-150 px-3 py-3 text-center overflow-hidden"
+                      >
+                        <div className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: c.bar }} />
+                        <p className="text-xl font-bold tabular-nums leading-none" style={{ color: c.num }}>{st.count}</p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide mt-2 leading-tight" style={{ color: c.text }}>{st.label}</p>
+                        {st.amount > 0 && (
+                          <p className="text-[10px] font-semibold mt-1 opacity-80 tabular-nums" style={{ color: c.num }}>{formatCompactINR(st.amount)}</p>
+                        )}
+                      </button>
+                      {idx < pipelines.cashless.stages.length - 1 && (
+                        <div className="flex items-center text-gray-300 flex-shrink-0">
+                          <HiArrowNarrowRight className="w-3.5 h-3.5" />
+                        </div>
                       )}
-                    </button>
-                    {idx < pipelines.cashless.stages.length - 1 && (
-                      <div className="flex items-center text-gray-300 flex-shrink-0">
-                        <HiArrowNarrowRight className="w-3.5 h-3.5" />
-                      </div>
-                    )}
-                  </React.Fragment>
-                ))}
+                    </React.Fragment>
+                  );
+                })}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 mt-2">
+            <div className="flex flex-wrap gap-2 mt-2.5">
               <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-600 font-medium">
-                Stage not set: <strong>{pipelines.cashless.stageNotSet}</strong>
+                Stage not set: <strong className="text-gray-800">{pipelines.cashless.stageNotSet}</strong>
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-600 font-medium">
-                Other / old status: <strong>{pipelines.cashless.otherStatus}</strong>
+                Other / old status: <strong className="text-gray-800">{pipelines.cashless.otherStatus}</strong>
               </span>
             </div>
           </div>
 
           {/* Reimbursement Pipeline */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Reimbursement Claims</span>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 tabular-nums">
+          <div className="pt-4 border-t border-gray-100">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Reimbursement Claims</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 tabular-nums">
                 {pipelines.reimbursement.total} Claims
               </span>
             </div>
             <div className="overflow-x-auto pb-1">
               <div className="flex items-stretch gap-1.5 min-w-[780px]">
-                {pipelines.reimbursement.stages.map((st, idx) => (
-                  <React.Fragment key={st.key}>
-                    <button
-                      type="button"
-                      onClick={() => drillToClaims({
-                        claimType: 'reimbursement,grievance',
-                        status: st.statuses.join(','),
-                        viewLabel: `Reimbursement · ${st.label}`,
-                      })}
-                      className={`flex-1 min-w-[100px] rounded-xl border px-2.5 py-3 text-center transition-all hover:shadow-md hover:-translate-y-0.5 ${REIMB_STAGE_STYLES[st.key] || 'bg-gray-50 border-gray-200'}`}
-                    >
-                      <p className="text-xl font-extrabold tabular-nums leading-none text-gray-900">{st.count}</p>
-                      <p className="text-[9.5px] font-bold uppercase tracking-wide mt-2 leading-tight">{st.label}</p>
-                      {st.amount > 0 && (
-                        <p className="text-[10px] font-semibold mt-1 opacity-80 tabular-nums">{formatCompactINR(st.amount)}</p>
+                {pipelines.reimbursement.stages.map((st, idx) => {
+                  const c = statusCardStyle(REIMB_STAGE_COLORS[st.key] || 'gray');
+                  return (
+                    <React.Fragment key={st.key}>
+                      <button
+                        type="button"
+                        onClick={() => drillToClaims({
+                          claimType: 'reimbursement,grievance',
+                          status: st.statuses.join(','),
+                          viewLabel: `Reimbursement · ${st.label}`,
+                        })}
+                        style={{ backgroundColor: c.bg }}
+                        className="relative flex-1 min-w-[100px] rounded-xl border border-transparent hover:shadow-sm hover:scale-[1.02] active:scale-100 transition-all duration-150 px-3 py-3 text-center overflow-hidden"
+                      >
+                        <div className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: c.bar }} />
+                        <p className="text-xl font-bold tabular-nums leading-none" style={{ color: c.num }}>{st.count}</p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide mt-2 leading-tight" style={{ color: c.text }}>{st.label}</p>
+                        {st.amount > 0 && (
+                          <p className="text-[10px] font-semibold mt-1 opacity-80 tabular-nums" style={{ color: c.num }}>{formatCompactINR(st.amount)}</p>
+                        )}
+                      </button>
+                      {idx < pipelines.reimbursement.stages.length - 1 && (
+                        <div className="flex items-center text-gray-300 flex-shrink-0">
+                          <HiArrowNarrowRight className="w-3.5 h-3.5" />
+                        </div>
                       )}
-                    </button>
-                    {idx < pipelines.reimbursement.stages.length - 1 && (
-                      <div className="flex items-center text-gray-300 flex-shrink-0">
-                        <HiArrowNarrowRight className="w-3.5 h-3.5" />
-                      </div>
-                    )}
-                  </React.Fragment>
-                ))}
+                    </React.Fragment>
+                  );
+                })}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 mt-2">
+            <div className="flex flex-wrap gap-2 mt-2.5">
               <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-600 font-medium">
-                Stage not set: <strong>{pipelines.reimbursement.stageNotSet}</strong>
+                Stage not set: <strong className="text-gray-800">{pipelines.reimbursement.stageNotSet}</strong>
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-600 font-medium">
-                Other / old status: <strong>{pipelines.reimbursement.otherStatus}</strong>
+                Other / old status: <strong className="text-gray-800">{pipelines.reimbursement.otherStatus}</strong>
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-600 font-medium">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-primary-50 text-primary-700 font-medium">
                 Paid claims are counted in both Approved and Settled
               </span>
             </div>
           </div>
         </div>
-      </GradientCard>
+      </SectionCard>
 
       {/* File Trackers */}
-      <GradientCard title="File Trackers" subtitle="Need attention · click to view">
+      <SectionCard title="File Trackers" subtitle="Need attention · click to view">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <button
             type="button"
@@ -742,13 +749,14 @@ const Dashboard = () => {
               dashboardFilter: 'final_approval_file_pending',
               viewLabel: 'Final approval done - hospital file NOT received',
             })}
-            className="flex items-center gap-4 p-4 rounded-xl bg-rose-50/70 border border-rose-200 hover:shadow-md transition-all text-left"
+            className="relative overflow-hidden flex items-center gap-4 p-4 rounded-xl bg-rose-50/70 border border-rose-200/80 hover:shadow-sm hover:border-rose-300 transition-all text-left"
           >
-            <span className="text-3xl font-extrabold text-gray-900 tabular-nums flex-shrink-0">
+            <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-rose-500" />
+            <span className="text-3xl font-bold text-rose-700 tabular-nums pl-2 flex-shrink-0">
               {fileTrackers.finalApprovalFileNotReceived || 0}
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-gray-800">Final approval done - hospital file NOT received</p>
+              <p className="text-xs font-semibold text-gray-800">Final approval done - hospital file NOT received</p>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Cashless claims at &ldquo;Final Approval&rdquo; whose file has not come from the hospital
               </p>
@@ -761,139 +769,137 @@ const Dashboard = () => {
               dashboardFilter: 'file_not_submitted',
               viewLabel: 'File received - NOT submitted to the insurance company',
             })}
-            className="flex items-center gap-4 p-4 rounded-xl bg-amber-50/70 border border-amber-200 hover:shadow-md transition-all text-left"
+            className="relative overflow-hidden flex items-center gap-4 p-4 rounded-xl bg-amber-50/70 border border-amber-200/80 hover:shadow-sm hover:border-amber-300 transition-all text-left"
           >
-            <span className="text-3xl font-extrabold text-gray-900 tabular-nums flex-shrink-0">
+            <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-amber-500" />
+            <span className="text-3xl font-bold text-amber-700 tabular-nums pl-2 flex-shrink-0">
               {fileTrackers.fileReceivedNotSubmitted || 0}
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-gray-800">File received - NOT submitted to the insurance company</p>
+              <p className="text-xs font-semibold text-gray-800">File received - NOT submitted to the insurance company</p>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Neither a courier submit date nor an online submit date is entered
               </p>
             </div>
           </button>
         </div>
-      </GradientCard>
+      </SectionCard>
 
-      {/* 6 KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        {/* 1. Total Claims */}
-        <button
-          type="button"
-          onClick={() => drillToClaims({ viewLabel: 'All claims in view' })}
-          className="text-left bg-gradient-to-br from-violet-50/70 to-white rounded-2xl border border-violet-200 p-4 shadow-sm hover:shadow-md transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-violet-700">Total Claims</span>
-            <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
-              <HiOutlineFolder className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-gray-900 tabular-nums mt-2">{kpis.totalClaims || 0}</p>
-          <div className="flex items-end justify-between gap-2 mt-1">
-            <span className="text-[11px] text-gray-500">{kpis.billedClaims || 0} billed</span>
-            <Sparkline values={monthlyTrend.map((m) => m.count)} stroke="#7c3aed" fill="#ddd6fe" />
-          </div>
-        </button>
+      {/* 6 KPI Stat Cards (ClaimOptiq white card style) */}
+      <div>
+        <SectionLabel>Claim Summary</SectionLabel>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <button
+            type="button"
+            onClick={() => drillToClaims({ viewLabel: 'All claims in view' })}
+            className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 pt-0.5">Total Claims</span>
+              <span className="w-8 h-8 rounded-xl bg-primary-100 text-primary-600 flex items-center justify-center flex-shrink-0">
+                <HiOutlineFolder className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-gray-900 tabular-nums mt-2">{kpis.totalClaims || 0}</p>
+            <div className="flex items-end justify-between gap-2 mt-1.5">
+              <span className="text-xs text-gray-400">{kpis.billedClaims || 0} billed</span>
+              <Sparkline values={monthlyTrend.map((m) => m.count)} stroke="#2563eb" fill="#dbeafe" />
+            </div>
+          </button>
 
-        {/* 2. Hospital Bill */}
-        <button
-          type="button"
-          onClick={() => drillToClaims({ dashboardFilter: 'journey_billed', viewLabel: 'Billed claims' })}
-          className="text-left bg-gradient-to-br from-sky-50/70 to-white rounded-2xl border border-sky-200 p-4 shadow-sm hover:shadow-md transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-sky-700">Hospital Bill</span>
-            <span className="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center flex-shrink-0">
-              <HiOutlineDocumentText className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.hospitalBill)}</p>
-          <div className="flex items-end justify-between gap-2 mt-1">
-            <span className="text-[11px] text-gray-500 truncate">MOU discount {formatCompactINR(kpis.mouDiscount)}</span>
-            <Sparkline values={monthlyTrend.map((m) => m.billed)} stroke="#0284c7" fill="#bae6fd" />
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={() => drillToClaims({ dashboardFilter: 'journey_billed', viewLabel: 'Billed claims' })}
+            className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 pt-0.5">Hospital Bill</span>
+              <span className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                <HiOutlineDocumentText className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.hospitalBill)}</p>
+            <div className="flex items-end justify-between gap-2 mt-1.5">
+              <span className="text-xs text-gray-400 truncate">MOU disc {formatCompactINR(kpis.mouDiscount)}</span>
+              <Sparkline values={monthlyTrend.map((m) => m.billed)} stroke="#4f46e5" fill="#e0e7ff" />
+            </div>
+          </button>
 
-        {/* 3. Approved Amount */}
-        <button
-          type="button"
-          onClick={() => drillToClaims({ dashboardFilter: 'journey_approved', viewLabel: 'Approved claims' })}
-          className="text-left bg-gradient-to-br from-cyan-50/70 to-white rounded-2xl border border-cyan-200 p-4 shadow-sm hover:shadow-md transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-cyan-700 leading-tight">Approved Amount</span>
-            <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
-              <HiOutlineCheckCircle className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.approvedAmount)}</p>
-          <p className="text-[11px] text-gray-500 mt-2">{kpis.approvedClaims || 0} claims approved</p>
-        </button>
+          <button
+            type="button"
+            onClick={() => drillToClaims({ dashboardFilter: 'journey_approved', viewLabel: 'Approved claims' })}
+            className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 leading-tight pt-0.5">Approved Amount</span>
+              <span className="w-8 h-8 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center flex-shrink-0">
+                <HiOutlineCheckCircle className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.approvedAmount)}</p>
+            <p className="text-xs text-gray-400 mt-2">{kpis.approvedClaims || 0} claims approved</p>
+          </button>
 
-        {/* 4. Received (Bank + TDS) */}
-        <button
-          type="button"
-          onClick={() => drillToClaims({ dashboardFilter: 'journey_paid', viewLabel: 'Paid / Received claims' })}
-          className="text-left bg-gradient-to-br from-emerald-50/70 to-white rounded-2xl border border-emerald-200 p-4 shadow-sm hover:shadow-md transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700 leading-tight">Received (Bank + TDS)</span>
-            <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
-              <HiOutlineOfficeBuilding className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.receivedTotal)}</p>
-          <div className="flex items-end justify-between gap-2 mt-1">
-            <span className="text-[11px] text-gray-500 truncate">
-              Bank {formatCompactINR(kpis.receivedBank)} | TDS {formatCompactINR(kpis.receivedTds)}
-            </span>
-            <Sparkline values={monthlyTrend.map((m) => m.received)} stroke="#059669" fill="#a7f3d0" />
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={() => drillToClaims({ dashboardFilter: 'journey_paid', viewLabel: 'Paid / Received claims' })}
+            className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 leading-tight pt-0.5">Received (Bank + TDS)</span>
+              <span className="w-8 h-8 rounded-xl bg-green-100 text-green-600 flex items-center justify-center flex-shrink-0">
+                <HiOutlineOfficeBuilding className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-green-600 tabular-nums mt-2">{formatCompactINR(kpis.receivedTotal)}</p>
+            <div className="flex items-end justify-between gap-2 mt-1.5">
+              <span className="text-xs text-gray-400 truncate">
+                Bank {formatCompactINR(kpis.receivedBank)} | TDS {formatCompactINR(kpis.receivedTds)}
+              </span>
+              <Sparkline values={monthlyTrend.map((m) => m.received)} stroke="#16a34a" fill="#dcfce7" />
+            </div>
+          </button>
 
-        {/* 5. Outstanding */}
-        <button
-          type="button"
-          onClick={() => drillToClaims({ dashboardFilter: 'approved_payment_pending', viewLabel: 'Outstanding claims' })}
-          className="text-left bg-gradient-to-br from-rose-50/70 to-white rounded-2xl border border-rose-200 p-4 shadow-sm hover:shadow-md transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-rose-700">Outstanding</span>
-            <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center flex-shrink-0">
-              <HiOutlineClock className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.outstanding)}</p>
-          <p className="text-[11px] text-gray-500 mt-2">amount still to receive</p>
-        </button>
+          <button
+            type="button"
+            onClick={() => drillToClaims({ dashboardFilter: 'approved_payment_pending', viewLabel: 'Outstanding claims' })}
+            className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 pt-0.5">Outstanding</span>
+              <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center flex-shrink-0">
+                <HiOutlineClock className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-rose-600 tabular-nums mt-2">{formatCompactINR(kpis.outstanding)}</p>
+            <p className="text-xs text-gray-400 mt-2">amount still to receive</p>
+          </button>
 
-        {/* 6. Payment Done */}
-        <button
-          type="button"
-          onClick={() => drillToClaims({ dashboardFilter: 'journey_paid', viewLabel: 'Paid claims' })}
-          className="text-left bg-gradient-to-br from-amber-50/70 to-white rounded-2xl border border-amber-200 p-4 shadow-sm hover:shadow-md transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-amber-700">Payment Done</span>
-            <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
-              <HiOutlineCash className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-gray-900 tabular-nums mt-2">{kpis.paymentDonePercent || 0}%</p>
-          <p className="text-[11px] text-gray-500 mt-2">{kpis.paidClaims || 0} of {kpis.totalClaims || 0} claims</p>
-        </button>
+          <button
+            type="button"
+            onClick={() => drillToClaims({ dashboardFilter: 'journey_paid', viewLabel: 'Paid claims' })}
+            className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5 transition-all duration-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 pt-0.5">Payment Done</span>
+              <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center flex-shrink-0">
+                <HiOutlineCash className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-gray-900 tabular-nums mt-2">{kpis.paymentDonePercent || 0}%</p>
+            <p className="text-xs text-gray-400 mt-2">{kpis.paidClaims || 0} of {kpis.totalClaims || 0} claims</p>
+          </button>
+        </div>
       </div>
 
       {/* Money Flow */}
-      <GradientCard title="Money Flow" subtitle="Where the billed amount stands today">
+      <SectionCard title="Money Flow" subtitle="Where the billed amount stands today">
         <div className="flex flex-col md:flex-row items-center gap-6">
           <div className="flex-1 w-full space-y-4">
-            <div className="w-full h-7 rounded-full overflow-hidden bg-slate-100 flex text-[11px] font-bold text-white">
+            <div className="w-full h-6 rounded-full overflow-hidden bg-gray-100 flex text-[11px] font-semibold text-white">
               {(moneyFlow.receivedPct || 0) > 0 && (
                 <div
-                  className="bg-emerald-500 flex items-center justify-center px-2 truncate"
+                  className="bg-green-600 flex items-center justify-center px-2 truncate"
                   style={{ width: `${Math.max(4, moneyFlow.receivedPct)}%` }}
                 >
                   {moneyFlow.receivedPct >= 7 ? `${moneyFlow.receivedPct}%` : ''}
@@ -907,42 +913,42 @@ const Dashboard = () => {
                   {moneyFlow.outstandingPct >= 7 ? `${moneyFlow.outstandingPct}%` : ''}
                 </div>
               )}
-              <div className="flex-1 bg-gradient-to-r from-slate-300 to-slate-400" />
+              <div className="flex-1 bg-gray-300" />
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Received
+                  <span className="w-2.5 h-2.5 rounded-full bg-green-600" /> Received
                 </div>
-                <p className="text-base font-extrabold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.received)}</p>
+                <p className="text-base font-bold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.received)}</p>
               </div>
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-gray-500">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Outstanding
                 </div>
-                <p className="text-base font-extrabold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.outstanding)}</p>
+                <p className="text-base font-bold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.outstanding)}</p>
               </div>
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-400" /> MOU / patient share / other
+                  <span className="w-2.5 h-2.5 rounded-full bg-gray-400" /> MOU / patient share / other
                 </div>
-                <p className="text-base font-extrabold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.other)}</p>
+                <p className="text-base font-bold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.other)}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500">Total billed</p>
-                <p className="text-base font-extrabold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.totalBilled)}</p>
+                <p className="text-base font-bold text-gray-900 mt-0.5 tabular-nums">{formatCompactINR(moneyFlow.totalBilled)}</p>
               </div>
             </div>
           </div>
 
           <CollectionDonut percent={moneyFlow.collectionRatePct || 0} />
         </div>
-      </GradientCard>
+      </SectionCard>
 
       {/* Claim Journey & Claim Status */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <GradientCard title="Claim Journey" subtitle="From Pre-Auth to payment">
+        <SectionCard title="Claim Journey" subtitle="From Pre-Auth to payment">
           <div className="space-y-3.5">
             {claimJourney.map((step, i) => (
               <button
@@ -952,9 +958,9 @@ const Dashboard = () => {
                 className="w-full flex items-center gap-3 group text-left"
               >
                 <span className="w-20 text-xs font-medium text-gray-600 flex-shrink-0">{step.label}</span>
-                <div className="flex-1 h-7 bg-slate-100 rounded-lg overflow-hidden relative">
+                <div className="flex-1 h-7 bg-gray-100 rounded-lg overflow-hidden relative">
                   <div
-                    className={`h-full rounded-lg bg-gradient-to-r ${JOURNEY_GRADIENTS[i % JOURNEY_GRADIENTS.length]} flex items-center px-2.5 transition-all duration-300 group-hover:brightness-105`}
+                    className={`h-full rounded-lg ${JOURNEY_BAR_COLORS[i % JOURNEY_BAR_COLORS.length]} flex items-center px-2.5 transition-all duration-300 group-hover:brightness-105`}
                     style={{ width: `${Math.max(step.count > 0 ? 8 : 0, step.pct)}%` }}
                   >
                     {step.count > 0 && (
@@ -966,9 +972,9 @@ const Dashboard = () => {
               </button>
             ))}
           </div>
-        </GradientCard>
+        </SectionCard>
 
-        <GradientCard title="Claim Status" subtitle="By claim status">
+        <SectionCard title="Claim Status" subtitle="By claim status">
           <ClaimStatusDonut
             items={claimStatusDonut}
             total={counts.total || 0}
@@ -977,12 +983,12 @@ const Dashboard = () => {
               viewLabel: `Status · ${item.label}`,
             })}
           />
-        </GradientCard>
+        </SectionCard>
       </div>
 
       {/* Needs Attention */}
-      <GradientCard title="Needs Attention" subtitle="Click a row to view those claims">
-        <div className="space-y-2.5">
+      <SectionCard title="Needs Attention" subtitle="Click a row to view those claims">
+        <div className="divide-y divide-gray-100 -my-2">
           {needsAttention.map((item) => {
             const [qKey, qVal] = (item.query || '').split('=');
             return (
@@ -993,61 +999,62 @@ const Dashboard = () => {
                   ...(qKey && qVal ? { [qKey]: qVal } : {}),
                   viewLabel: item.label,
                 })}
-                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-gray-200/80 hover:border-blue-300 hover:bg-blue-50/30 transition-all text-left"
+                className="w-full flex items-center justify-between gap-3 py-3 px-2 rounded-lg hover:bg-primary-50/40 transition-colors text-left"
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style={{ backgroundColor: item.dot }} />
+                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.dot }} />
                   <span className="text-xs sm:text-sm font-medium text-gray-700 truncate">{item.label}</span>
                 </span>
                 <span className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-sm font-extrabold text-gray-900 tabular-nums">{item.count}</span>
+                  <span className="text-sm font-bold text-gray-900 tabular-nums">{item.count}</span>
                   <HiChevronRight className="w-4 h-4 text-gray-400" />
                 </span>
               </button>
             );
           })}
         </div>
-      </GradientCard>
+      </SectionCard>
 
       {/* Performance Breakdown */}
-      <GradientCard title="Performance Breakdown" subtitle="Billed, approved, received & outstanding">
+      <SectionCard
+        title="Performance Breakdown"
+        subtitle="Billed, approved, received & outstanding"
+        right={
+          <div className="flex items-center gap-1.5">
+            {[
+              { id: 'byHospital', label: 'By Hospital' },
+              { id: 'byInsurance', label: 'By Insurance' },
+              { id: 'byTpa', label: 'By TPA' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setBreakdownTab(tab.id)}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  breakdownTab === tab.id
+                    ? 'bg-primary-600 text-white border-primary-600'
+                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        }
+      >
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {[
-                { id: 'byHospital', label: 'By Hospital' },
-                { id: 'byInsurance', label: 'By Insurance' },
-                { id: 'byTpa', label: 'By TPA' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setBreakdownTab(tab.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                    breakdownTab === tab.id
-                      ? 'bg-teal-600 text-white border-teal-600'
-                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-[11px] text-gray-500">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Received (Bank + TDS)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-rose-400" /> Outstanding
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-slate-300" /> Other (MOU / patient share)
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center gap-4 text-[11px] text-gray-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-green-500" /> Received (Bank + TDS)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-400" /> Outstanding
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-gray-300" /> Other (MOU / patient share)
+            </span>
           </div>
 
-          {/* Horizontal Bar List */}
           <div className="max-h-72 overflow-y-auto pr-2 space-y-2">
             {activeBreakdownRows.slice(0, 15).map((r, idx) => {
               const totalW = maxBreakdownBilled > 0 ? (r.billed / maxBreakdownBilled) * 100 : 0;
@@ -1055,17 +1062,17 @@ const Dashboard = () => {
               const outPct = r.billed > 0 ? (r.outstanding / r.billed) * 100 : 0;
               return (
                 <div key={r.id || idx} className="grid grid-cols-[150px_1fr_76px] sm:grid-cols-[200px_1fr_84px] items-center gap-3 text-xs">
-                  <span className="font-semibold text-gray-700 truncate" title={r.name}>{r.name}</span>
-                  <div className="h-5 bg-transparent rounded-md overflow-hidden">
+                  <span className="font-medium text-gray-700 truncate" title={r.name}>{r.name}</span>
+                  <div className="h-4 bg-gray-50 rounded-md overflow-hidden">
                     <div
-                      className="h-full rounded-md bg-slate-100 overflow-hidden flex"
+                      className="h-full rounded-md bg-gray-200 overflow-hidden flex"
                       style={{ width: `${Math.max(r.billed > 0 ? 2 : 0, totalW)}%` }}
                     >
-                      {recPct > 0 && <div className="h-full bg-emerald-400/70" style={{ width: `${recPct}%` }} />}
-                      {outPct > 0 && <div className="h-full bg-rose-300/70" style={{ width: `${outPct}%` }} />}
+                      {recPct > 0 && <div className="h-full bg-green-500/80" style={{ width: `${recPct}%` }} />}
+                      {outPct > 0 && <div className="h-full bg-rose-400/80" style={{ width: `${outPct}%` }} />}
                     </div>
                   </div>
-                  <span className="text-right font-semibold text-gray-500 tabular-nums">{formatCompactINR(r.billed)}</span>
+                  <span className="text-right font-semibold text-gray-600 tabular-nums">{formatCompactINR(r.billed)}</span>
                 </div>
               );
             })}
@@ -1074,7 +1081,6 @@ const Dashboard = () => {
             )}
           </div>
 
-          {/* Scrollable Summary Table */}
           <div className="border border-gray-200 rounded-xl overflow-hidden">
             <div className="max-h-96 overflow-auto">
               <table className="w-full text-xs">
@@ -1095,7 +1101,9 @@ const Dashboard = () => {
                         <th
                           key={col.field}
                           onClick={() => toggleSort(col.field)}
-                          className={`py-2.5 px-3 font-semibold text-gray-500 cursor-pointer select-none whitespace-nowrap text-${col.align} hover:bg-gray-100`}
+                          className={`py-2.5 px-3 font-semibold uppercase tracking-wider cursor-pointer select-none whitespace-nowrap text-${col.align} hover:bg-gray-100 ${
+                            active ? 'text-primary-700' : 'text-gray-500'
+                          }`}
                         >
                           {col.label} {active ? (breakdownSort.dir === 'desc' ? '▼' : '▲') : ''}
                         </th>
@@ -1126,7 +1134,7 @@ const Dashboard = () => {
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-800">{formatFullINR(r.approved)}</td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-800">{formatFullINR(r.received)}</td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-800">{formatFullINR(r.tds)}</td>
-                      <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${r.outstanding > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${r.outstanding > 0 ? 'text-rose-600' : 'text-green-600'}`}>
                         {formatFullINR(r.outstanding)}
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-700">{r.paid}/{r.claims}</td>
@@ -1151,24 +1159,24 @@ const Dashboard = () => {
             </div>
           </div>
         </div>
-      </GradientCard>
+      </SectionCard>
 
       {/* Monthly Trend & Top 10 Outstanding */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <GradientCard title="Monthly Trend" subtitle="Billed vs received">
+        <SectionCard title="Monthly Trend" subtitle="Billed vs received">
           <MonthlyTrendChart rows={monthlyTrend} />
-        </GradientCard>
+        </SectionCard>
 
-        <GradientCard title="Top 10 Outstanding" subtitle="Unpaid claims">
+        <SectionCard title="Top 10 Outstanding" subtitle="Unpaid claims">
           <div className="max-h-72 overflow-y-auto border border-gray-100 rounded-xl">
             <table className="w-full text-xs">
               <thead className="bg-gray-50 sticky top-0 border-b border-gray-200 text-gray-500">
                 <tr>
-                  <th className="py-2 px-3 text-left font-semibold">#</th>
-                  <th className="py-2 px-3 text-left font-semibold">Patient</th>
-                  <th className="py-2 px-3 text-left font-semibold">Hospital</th>
-                  <th className="py-2 px-3 text-left font-semibold">Insurance</th>
-                  <th className="py-2 px-3 text-right font-semibold">Outstanding</th>
+                  <th className="py-2 px-3 text-left font-semibold uppercase">#</th>
+                  <th className="py-2 px-3 text-left font-semibold uppercase">Patient</th>
+                  <th className="py-2 px-3 text-left font-semibold uppercase">Hospital</th>
+                  <th className="py-2 px-3 text-left font-semibold uppercase">Insurance</th>
+                  <th className="py-2 px-3 text-right font-semibold uppercase">Outstanding</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -1194,11 +1202,11 @@ const Dashboard = () => {
               </tbody>
             </table>
           </div>
-        </GradientCard>
+        </SectionCard>
       </div>
 
-      {/* Collapsible Account / Admin Section (preserves legacy ClaimOptiq finance & admin summary) */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm overflow-hidden">
+      {/* Collapsible Account / Admin Section */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <button
           type="button"
           onClick={() => setAdminOpen((v) => !v)}
