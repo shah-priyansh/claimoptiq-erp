@@ -25,6 +25,7 @@ const {
 } = require('../utils/preauth/templates');
 const { PDFDocument } = require('pdf-lib');
 const renderPreAuthPdf = require('../utils/preauth/renderPreAuthPdf');
+const { computeClaimDashboardAnalytics } = require('../utils/claimDashboardAnalytics');
 
 // D.O.A is optional. A blank, unparseable, or pre-1970 value is stored as NULL
 // rather than a bogus epoch date (e.g. an Excel blank cell that arrives as
@@ -265,7 +266,7 @@ const resolveClaimSort = (sortBy) => CLAIM_SORT_MAP[sortBy] || CLAIM_SORT_MAP.cr
 
 exports.getClaims = async (req, res) => {
   try {
-    const { hospital, status, claimType, claimProcessBy, month, dateFrom, dateTo, dateBasis, search, directPatient, reference, isBilled, page = 1, limit = 100, skipCount, includeTotals, idsOnly, sortBy } = req.query;
+    const { hospital, insurance, status, claimType, claimProcessBy, month, dateFrom, dateTo, dateBasis, search, directPatient, reference, isBilled, dashboardFilter, page = 1, limit = 100, skipCount, includeTotals, idsOnly, sortBy } = req.query;
     const where = {};
     const orderBy = resolveClaimSort(sortBy);
 
@@ -296,10 +297,100 @@ exports.getClaims = async (req, res) => {
       andWhere(where, await referenceFilterWhere(reference));
     }
 
-    if (status) where.status = status;
+    if (insurance) where.insuranceCompanyId = insurance;
+    if (status) {
+      const statuses = String(status).split(',').map((s) => s.trim()).filter(Boolean);
+      if (statuses.length === 1) where.status = statuses[0];
+      else if (statuses.length > 1) where.status = { in: statuses };
+    }
     if (isBilled === 'true') where.isBilled = true;
     else if (isBilled === 'false') where.isBilled = false;
-    if (claimType) where.claimType = claimType;
+    if (claimType) {
+      const types = String(claimType).split(',').map((t) => t.trim()).filter(Boolean);
+      if (types.length === 1) where.claimType = types[0];
+      else if (types.length > 1) where.claimType = { in: types };
+    }
+    if (dashboardFilter) {
+      const unpaidClause = [
+        { status: { notIn: ['claim_rejected', 'settled', 'billed'] } },
+        { settlementDate: null },
+        { bankTransferAmount: { lte: 0 } },
+      ];
+      switch (dashboardFilter) {
+        case 'final_approval_file_pending':
+          andWhere(where, {
+            claimType: { in: ['cashless', 'cashless_anywhere'] },
+            fileReceivedDate: null,
+            OR: [
+              { status: { in: ['discharge_approved', 'claim_settlement_under_process', 'claim_settlement_approved', 'settled', 'billed'] } },
+              { finalApprovalDate: { not: null } },
+            ],
+          });
+          break;
+        case 'file_not_submitted':
+          andWhere(where, {
+            status: { not: 'claim_rejected' },
+            fileReceivedDate: { not: null },
+            courierSubmitDate: null,
+            onlineSubmitDate: null,
+          });
+          break;
+        case 'preauth_no_bill':
+          andWhere(where, {
+            status: { in: ['admitted', 'pre_auth_claim_under_process', 'pre_auth_approved', 'enhancement_submitted', 'enhancement_under_process', 'enhancement_approved'] },
+            hospitalFinalBill: { lte: 0 },
+          });
+          break;
+        case 'billed_not_dispatched':
+          andWhere(where, {
+            AND: [
+              ...unpaidClause,
+              { hospitalFinalBill: { gt: 0 } },
+              { courierSubmitDate: null },
+              { onlineSubmitDate: null },
+            ],
+          });
+          break;
+        case 'dispatched_approval_pending':
+          andWhere(where, {
+            AND: [
+              ...unpaidClause,
+              { OR: [{ courierSubmitDate: { not: null } }, { onlineSubmitDate: { not: null } }] },
+              { finalApprovalAmount: { lte: 0 } },
+            ],
+          });
+          break;
+        case 'approved_payment_pending':
+          andWhere(where, {
+            AND: [
+              ...unpaidClause,
+              { finalApprovalAmount: { gt: 0 } },
+            ],
+          });
+          break;
+        case 'journey_billed':
+          andWhere(where, { hospitalFinalBill: { gt: 0 } });
+          break;
+        case 'journey_dispatched':
+          andWhere(where, { OR: [{ courierSubmitDate: { not: null } }, { onlineSubmitDate: { not: null } }] });
+          break;
+        case 'journey_approved':
+          andWhere(where, { finalApprovalAmount: { gt: 0 } });
+          break;
+        case 'journey_paid':
+          andWhere(where, {
+            status: { not: 'claim_rejected' },
+            OR: [
+              { status: { in: ['settled', 'billed'] } },
+              { settlementDate: { not: null } },
+              { bankTransferAmount: { gt: 0 } },
+            ],
+          });
+          break;
+        default:
+          break;
+      }
+    }
     // Free-text "Claim Process By" filter — exact match, case-insensitive (the
     // self-learning dropdown feeds back the stored value verbatim).
     if (claimProcessBy) where.claimProcessBy = { equals: claimProcessBy, mode: 'insensitive' };
@@ -2494,56 +2585,113 @@ exports.invalidateDashboardCache = invalidateDashboardCache;
 
 exports.getDashboardStats = async (req, res) => {
   try {
-    const userHospitalId = getUserHospitalId(req.user);
-    // Reference logins are scoped to their reference's hospitals, like a hospital
-    // user but across a set of hospitals.
+    const { dateFrom, dateTo, hospital, insurance, claimType, refresh } = req.query || {};
+    const userHospitalScope = await getUserHospitalScope(req.user);
     const referenceIds = req.user.referenceId ? await getReferenceHospitalIds(req.user) : null;
-    const isScoped = !!userHospitalId || !!referenceIds;
-    const baseWhere = userHospitalId
-      ? { hospitalId: userHospitalId, isDirectPatient: false }
+    const isScoped = !!userHospitalScope || !!referenceIds;
+
+    const scopeWhere = userHospitalScope
+      ? {
+          hospitalId: userHospitalScope.length === 1 ? userHospitalScope[0] : { in: userHospitalScope },
+          isDirectPatient: false,
+        }
       : referenceIds
         ? { hospitalId: { in: referenceIds }, isDirectPatient: false, AND: [await getReferenceClaimWhere(req.user)] }
         : {};
 
+    const filterWhere = { ...scopeWhere };
+    if (hospital) {
+      if (userHospitalScope) {
+        if (userHospitalScope.includes(hospital)) filterWhere.hospitalId = hospital;
+      } else if (referenceIds) {
+        if (referenceIds.includes(hospital)) filterWhere.hospitalId = hospital;
+      } else {
+        filterWhere.hospitalId = hospital;
+      }
+    }
+    if (insurance) filterWhere.insuranceCompanyId = insurance;
+    if (claimType) {
+      const types = String(claimType).split(',').map((t) => t.trim()).filter(Boolean);
+      if (types.length === 1) filterWhere.claimType = types[0];
+      else if (types.length > 1) filterWhere.claimType = { in: types };
+    }
+    if (dateFrom || dateTo) {
+      const monthRange = {};
+      if (dateFrom) {
+        const d = new Date(dateFrom);
+        if (!Number.isNaN(d.getTime())) { d.setHours(0, 0, 0, 0); monthRange.gte = d; }
+      }
+      if (dateTo) {
+        const d = new Date(dateTo);
+        if (!Number.isNaN(d.getTime())) { d.setHours(23, 59, 59, 999); monthRange.lte = d; }
+      }
+      if (Object.keys(monthRange).length) filterWhere.month = monthRange;
+    }
+
     const now = new Date();
-    const cacheKey = `${userHospitalId || (req.user.referenceId ? 'ref:' + req.user.referenceId : 'admin')}|${now.getFullYear()}-${now.getMonth()}`;
-    const cached = _dashboardCache.get(cacheKey);
-    if (cached && cached.expiry > Date.now()) {
-      return res.json(cached.payload);
+    const scopeKey = userHospitalScope ? `hosp:${userHospitalScope[0]}` : (req.user.referenceId ? `ref:${req.user.referenceId}` : 'admin');
+    const filterKey = [dateFrom || '', dateTo || '', hospital || '', insurance || '', claimType || ''].join('|');
+    const cacheKey = `${scopeKey}|${now.getFullYear()}-${now.getMonth()}|${filterKey}`;
+    if (refresh !== '1') {
+      const cached = _dashboardCache.get(cacheKey);
+      if (cached && cached.expiry > Date.now()) {
+        return res.json(cached.payload);
+      }
     }
 
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
     const [
-      total,
-      statusGroups,
+      filteredClaims,
       allStatuses,
       monthlySettledAgg,
       monthlySettledList,
       monthlyBilledClaims,
       hospitalStats,
     ] = await Promise.all([
-      prisma.claim.count({ where: baseWhere }),
-      prisma.claim.groupBy({ by: ['status'], where: baseWhere, _count: { id: true } }),
+      prisma.claim.findMany({
+        where: filterWhere,
+        select: {
+          id: true,
+          patientName: true,
+          claimType: true,
+          status: true,
+          hospitalId: true,
+          isDirectPatient: true,
+          insuranceCompanyId: true,
+          tpaId: true,
+          month: true,
+          createdAt: true,
+          hospitalFinalBill: true,
+          mouDiscount: true,
+          deduction: true,
+          finalApprovalAmount: true,
+          finalApprovalDate: true,
+          fileReceivedDate: true,
+          courierSubmitDate: true,
+          onlineSubmitDate: true,
+          settlementAmount: true,
+          tds: true,
+          bankTransferAmount: true,
+          settlementDate: true,
+          hospital: { select: { id: true, name: true } },
+          insuranceCompany: { select: { id: true, name: true } },
+          tpa: { select: { id: true, name: true } },
+        },
+      }),
       getCachedStatuses(),
-      // "This month" settlements are counted by when the claim was actually
-      // settled (settlementDate), not the business `month` tag on the form — so a
-      // claim settled this month appears here even when it's tagged an earlier
-      // business month (common for imported/historical claims).
       prisma.claim.aggregate({
         where: {
-          ...baseWhere,
+          ...scopeWhere,
           status: 'settled',
           settlementDate: { gte: monthStart, lte: monthEnd },
         },
         _sum: { bankTransferAmount: true, finalApprovalAmount: true },
         _count: { _all: true },
       }),
-      // The actual settled claims behind the "Monthly Settlements" tile — powers
-      // the click-through breakdown. Same settlementDate window as the aggregate.
       prisma.claim.findMany({
-        where: { ...baseWhere, status: 'settled', settlementDate: { gte: monthStart, lte: monthEnd } },
+        where: { ...scopeWhere, status: 'settled', settlementDate: { gte: monthStart, lte: monthEnd } },
         select: {
           id: true, patientName: true, finalApprovalAmount: true,
           bankTransferAmount: true, settlementDate: true,
@@ -2553,12 +2701,9 @@ exports.getDashboardStats = async (req, res) => {
         take: 50,
       }),
       prisma.claim.findMany({
-        where: { ...baseWhere, isBilled: true, month: { gte: monthStart, lte: monthEnd } },
+        where: { ...scopeWhere, isBilled: true, month: { gte: monthStart, lte: monthEnd } },
         select: { filePrice: true, filePriceOverridden: true, hospitalFinalBill: true, finalApprovalAmount: true, settlementAmount: true, hospitalId: true, isDirectPatient: true, claimType: true, month: true },
       }),
-      // Hospital totals for the super-admin dashboard: total + active/inactive
-      // split (one groupBy round trip instead of two counts). Hospital users
-      // don't see this card, so they get zeroes.
       isScoped
         ? Promise.resolve({ total: 0, active: 0, inactive: 0 })
         : prisma.hospital.groupBy({ by: ['isActive'], _count: { _all: true } }).then((rows) => {
@@ -2568,8 +2713,6 @@ exports.getDashboardStats = async (req, res) => {
           }),
     ]);
 
-    // Resolve rate versions only for unique hospitals that still need
-    // calculation (skips hospitals whose claims are all overridden).
     const hospitalsNeedingCalc = [...new Set(
       monthlyBilledClaims
         .filter(c => !(c.filePriceOverridden && c.filePrice))
@@ -2578,9 +2721,11 @@ exports.getDashboardStats = async (req, res) => {
     )];
     const versionsByHospital = await buildVersionsByHospital(hospitalsNeedingCalc);
 
-    // Compute counts and breakdowns in memory
+    // Legacy statusBreakdown & summary counts (kept for backwards compatibility & Account/Admin section)
     const countMap = {};
-    statusGroups.forEach(g => { countMap[g.status] = g._count.id; });
+    for (const c of filteredClaims) {
+      if (c.status) countMap[c.status] = (countMap[c.status] || 0) + 1;
+    }
     const statusBreakdown = allStatuses.map(s => ({ slug: s.slug, label: s.label, color: s.color, count: countMap[s.slug] || 0 }));
 
     const settled      = countMap['settled']              || 0;
@@ -2606,8 +2751,10 @@ exports.getDashboardStats = async (req, res) => {
       totalFilePrice += resolveClaimFilePrice(c, versionsByHospital);
     }
 
+    const analytics = computeClaimDashboardAnalytics(filteredClaims, allStatuses);
+
     const payload = {
-      total,
+      total: filteredClaims.length,
       inProcess: admitted + discharged + fileReceived + submitted,
       completed: settled,
       rejected,
@@ -2627,6 +2774,7 @@ exports.getDashboardStats = async (req, res) => {
         count: monthlySettledAgg._count._all || 0,
         settledList,
       },
+      analytics,
     };
     _dashboardCache.set(cacheKey, { payload, expiry: Date.now() + DASHBOARD_CACHE_TTL });
     res.json(payload);

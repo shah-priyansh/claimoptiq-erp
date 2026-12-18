@@ -437,7 +437,7 @@ export const deleteClaimAPI = (id) => API.delete(`/claims/${id}`);
 export const deleteAllClaimsAPI = () => API.delete('/claims', { data: { confirm: 'DELETE_ALL' } });
 
 // Dashboard
-export const getDashboardAPI = () => API.get('/claims/dashboard');
+export const getDashboardAPI = (params) => API.get('/claims/dashboard', { params });
 
 // Claim Status Master
 export const getClaimStatusesAPI = () => API.get('/claim-statuses');

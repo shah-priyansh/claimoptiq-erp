@@ -206,21 +206,40 @@ const ClaimList = () => {
   const [rejectionPending, setRejectionPending] = useState(null);
   const [rejectionInput, setRejectionInput] = useState('');
 
-  const initStatus = new URLSearchParams(location.search).get('status') || '';
+  const urlParams = new URLSearchParams(location.search);
+  const initStatus = urlParams.get('status') || '';
+  const initClaimType = urlParams.get('claimType') || '';
+  const initHospital = urlParams.get('hospital') || '';
+  const initInsurance = urlParams.get('insurance') || '';
+  const initDateFrom = urlParams.get('dateFrom') || '';
+  const initDateTo = urlParams.get('dateTo') || '';
+  const initDashboardFilter = urlParams.get('dashboardFilter') || '';
+  const initViewLabel = urlParams.get('viewLabel') || '';
+  const hasDashboardParams = Boolean(initStatus || initClaimType || initHospital || initInsurance || initDateFrom || initDateTo || initDashboardFilter);
+
   const [filters, setFilters] = usePersistedFilters('claims:filters', {
-    search: '', hospital: '', status: initStatus, claimType: '', claimProcessBy: '', month: '',
-    dateFrom: '', dateTo: '', directPatient: '', reference: '', sortBy: 'createdAt_desc',
-    page: 1, limit: 100,
+    search: '', hospital: initHospital, insurance: initInsurance, status: initStatus, claimType: initClaimType,
+    claimProcessBy: '', month: '', dateFrom: initDateFrom, dateTo: initDateTo,
+    directPatient: '', reference: '', dashboardFilter: initDashboardFilter, viewLabel: initViewLabel,
+    sortBy: 'createdAt_desc', page: 1, limit: 100,
   });
-  // A `?status=` query param wins over what we restored from session — it
-  // means the user clicked a "show me X" link and shouldn't be hijacked by a
-  // stale previous filter.
+  // Query params arriving from a Dashboard drill-down click override persisted session filters.
   useEffect(() => {
-    if (initStatus && filters.status !== initStatus) {
-      setFilters((f) => ({ ...f, status: initStatus, page: 1 }));
-    }
+    if (!hasDashboardParams) return;
+    setFilters((f) => ({
+      ...f,
+      hospital: initHospital,
+      insurance: initInsurance,
+      status: initStatus,
+      claimType: initClaimType,
+      dateFrom: initDateFrom,
+      dateTo: initDateTo,
+      dashboardFilter: initDashboardFilter,
+      viewLabel: initViewLabel,
+      page: 1,
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initStatus]);
+  }, [location.search]);
 
   // Distinct reference names for the super-admin filter dropdown. Prefer the
   // canonical Reference-master name (via the hospital's reference link) over
@@ -442,10 +461,10 @@ const ClaimList = () => {
   // Falling back to count when total is still 0 keeps the initial load correct
   // even when React strict mode fires the effect twice.
   const filterKey = JSON.stringify({
-    search: filters.search, hospital: filters.hospital, status: filters.status,
+    search: filters.search, hospital: filters.hospital, insurance: filters.insurance, status: filters.status,
     claimType: filters.claimType, claimProcessBy: filters.claimProcessBy, month: filters.month, dateFrom: filters.dateFrom,
     dateTo: filters.dateTo, directPatient: filters.directPatient, reference: filters.reference,
-    sortBy: filters.sortBy,
+    dashboardFilter: filters.dashboardFilter, sortBy: filters.sortBy,
   });
   const lastCountedKeyRef = useRef(null);
 
@@ -454,7 +473,7 @@ const ClaimList = () => {
     const needsCount = total === 0 || lastCountedKeyRef.current !== filterKey;
 
     const params = {};
-    Object.entries(filters).forEach(([k, v]) => { if (v) params[k] = v; });
+    Object.entries(filters).forEach(([k, v]) => { if (v && k !== 'viewLabel') params[k] = v; });
     // "FCC Billed" / "Unbilled" are synthetic status picks that map to the
     // isBilled flag — billing is tracked by isBilled, not a claim status — so
     // the filter matches the BILL STATUS column rather than the legacy `billed`
@@ -1498,6 +1517,29 @@ const ClaimList = () => {
           )}
         </div>
       </div>
+
+      {/* Active Dashboard Drill-Down Banner */}
+      {(filters.dashboardFilter || filters.insurance || (filters.status && filters.status.includes(',')) || (filters.claimType && filters.claimType.includes(',')) || filters.viewLabel) && (
+        <div className="mb-3 flex items-center justify-between gap-3 bg-primary-50 border border-primary-200 rounded-xl px-4 py-2.5 text-sm">
+          <span className="text-primary-800 font-medium">
+            Filtered from Dashboard{filters.viewLabel ? `: ${filters.viewLabel}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setFilters((f) => ({
+                ...f,
+                status: '', claimType: '', hospital: '', insurance: '', dateFrom: '', dateTo: '',
+                dashboardFilter: '', viewLabel: '', page: 1,
+              }));
+              if (location.search) navigate('/claims', { replace: true });
+            }}
+            className="text-xs font-semibold text-primary-700 hover:text-primary-900 underline"
+          >
+            Clear Dashboard Filter
+          </button>
+        </div>
+      )}
 
       {/* List */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">

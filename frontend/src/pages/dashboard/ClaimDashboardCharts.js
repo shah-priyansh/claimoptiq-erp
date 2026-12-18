@@ -1,0 +1,289 @@
+import React, { useState } from 'react';
+
+// Formats INR into compact Indian units matching the screenshots:
+// ₹2.8 Cr, ₹67.98 L, ₹50,067, ₹0
+export const formatCompactINR = (val) => {
+  const n = Number(val) || 0;
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1e7) {
+    const cr = +(abs / 1e7).toFixed(2);
+    return `${sign}₹${cr} Cr`;
+  }
+  if (abs >= 1e5) {
+    const l = +(abs / 1e5).toFixed(2);
+    return `${sign}₹${l} L`;
+  }
+  return `${sign}₹${Math.round(abs).toLocaleString('en-IN')}`;
+};
+
+export const formatFullINR = (val) =>
+  '₹' + Math.round(Number(val) || 0).toLocaleString('en-IN');
+
+// Reusable card with blue-to-teal gradient header bar matching the screenshots.
+export const GradientCard = ({ title, subtitle, children, className = '' }) => (
+  <div className={`bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 sm:p-5 ${className}`}>
+    <div className="bg-gradient-to-r from-blue-600 via-blue-600 to-teal-600 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 mb-4">
+      <h2 className="text-sm font-bold text-white tracking-wide">{title}</h2>
+      {subtitle && <span className="text-[11px] font-medium text-blue-100/90 hidden sm:inline">{subtitle}</span>}
+    </div>
+    {children}
+  </div>
+);
+
+// Subtle area sparkline tucked into the bottom-right of KPI cards.
+export const Sparkline = ({ values = [], stroke = '#7c3aed', fill = '#ede9fe' }) => {
+  const pts = values.length >= 2 ? values : [0, ...(values.length ? values : [0])];
+  const max = Math.max(1, ...pts);
+  const min = Math.min(0, ...pts);
+  const span = Math.max(1, max - min);
+  const w = 96;
+  const h = 28;
+  const coords = pts.map((v, i) => {
+    const x = (i / (pts.length - 1)) * w;
+    const y = h - ((v - min) / span) * (h - 4) - 2;
+    return [x, y];
+  });
+  const linePath = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-24 h-7 flex-shrink-0 overflow-visible">
+      <path d={areaPath} fill={fill} opacity="0.7" />
+      <path d={linePath} fill="none" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+// Circular gauge for Money Flow Collection Rate.
+export const CollectionDonut = ({ percent = 0 }) => {
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  const dash = (pct / 100) * c;
+  return (
+    <div className="flex flex-col items-center justify-center flex-shrink-0">
+      <div className="relative w-24 h-24">
+        <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90">
+          <circle cx="44" cy="44" r={r} fill="none" stroke="#e2e8f0" strokeWidth="10" />
+          <circle
+            cx="44"
+            cy="44"
+            r={r}
+            fill="none"
+            stroke="#06b6d4"
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${c}`}
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="text-xl font-extrabold text-gray-900 tabular-nums">{pct}%</span>
+        </div>
+      </div>
+      <span className="text-[10px] font-semibold tracking-widest uppercase text-gray-400 mt-1.5">
+        Collection Rate
+      </span>
+    </div>
+  );
+};
+
+const DONUT_PALETTE = [
+  '#10b981', '#f43f5e', '#14b8a6', '#3b82f6', '#f97316',
+  '#ec4899', '#6366f1', '#64748b', '#eab308', '#06b6d4',
+  '#8b5cf6', '#ef4444',
+];
+
+const STATUS_HEX_MAP = {
+  green: '#10b981',
+  teal: '#14b8a6',
+  red: '#f43f5e',
+  blue: '#3b82f6',
+  orange: '#f97316',
+  pink: '#ec4899',
+  indigo: '#6366f1',
+  purple: '#8b5cf6',
+  yellow: '#eab308',
+  gray: '#64748b',
+};
+
+export const statusDotHex = (color, idx = 0) =>
+  STATUS_HEX_MAP[color] || DONUT_PALETTE[idx % DONUT_PALETTE.length];
+
+// Donut chart + interactive status legend.
+export const ClaimStatusDonut = ({ items = [], total = 0, onSelectStatus }) => {
+  const [hovered, setHovered] = useState(null);
+  const nonZero = items.filter((i) => i.count > 0);
+  const r = 46;
+  const c = 2 * Math.PI * r;
+  const sum = nonZero.reduce((acc, i) => acc + i.count, 0) || 1;
+  let offset = 0;
+
+  return (
+    <div className="flex flex-col sm:flex-row items-center gap-6">
+      <div className="relative w-40 h-40 flex-shrink-0">
+        <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+          <circle cx="60" cy="60" r={r} fill="none" stroke="#f1f5f9" strokeWidth="16" />
+          {nonZero.map((item, idx) => {
+            const len = (item.count / sum) * c;
+            const segOffset = offset;
+            offset += len;
+            const hex = statusDotHex(item.color, idx);
+            const isActive = hovered?.slug === item.slug && hovered?.label === item.label;
+            return (
+              <circle
+                key={`${item.slug || 'unset'}-${idx}`}
+                cx="60"
+                cy="60"
+                r={r}
+                fill="none"
+                stroke={hex}
+                strokeWidth={isActive ? 19 : 16}
+                strokeDasharray={`${Math.max(0, len - 0.8)} ${c}`}
+                strokeDashoffset={-segOffset}
+                className="cursor-pointer transition-all duration-150"
+                onMouseEnter={() => setHovered(item)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={() => onSelectStatus?.(item)}
+              />
+            );
+          })}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-2">
+          <span className="text-2xl font-extrabold text-gray-900 tabular-nums leading-none">
+            {hovered ? hovered.count : total}
+          </span>
+          <span className="text-[11px] text-gray-400 mt-1 truncate max-w-[78px]">
+            {hovered ? hovered.label : 'claims'}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex-1 w-full max-h-56 overflow-y-auto pr-1 space-y-1.5">
+        {nonZero.length === 0 ? (
+          <p className="text-xs text-gray-400 py-6 text-center">No status records in this view.</p>
+        ) : (
+          nonZero.map((item, idx) => {
+            const hex = statusDotHex(item.color, idx);
+            return (
+              <button
+                key={`${item.slug || 'unset'}-${idx}`}
+                type="button"
+                onMouseEnter={() => setHovered(item)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={() => onSelectStatus?.(item)}
+                className="w-full flex items-center justify-between gap-2 text-left text-xs py-1 px-2 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: hex }} />
+                  <span className="text-gray-700 font-medium truncate">{item.label}</span>
+                </span>
+                <span className="flex items-center gap-1.5 flex-shrink-0 tabular-nums">
+                  <span className="font-bold text-gray-900">{item.count}</span>
+                  <span className="text-gray-400">({item.pct}%)</span>
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Grouped vertical bar chart comparing Billed (purple) vs Received (green) by month.
+export const MonthlyTrendChart = ({ rows = [] }) => {
+  const [hoverIdx, setHoverIdx] = useState(null);
+
+  if (!rows.length) {
+    return <p className="text-xs text-gray-400 py-14 text-center">No monthly trend data in this view.</p>;
+  }
+
+  const maxVal = Math.max(1, ...rows.flatMap((r) => [r.billed || 0, r.received || 0]));
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => maxVal * f);
+
+  const H = 190;
+  const TOP_PAD = 14;
+  const BAR_AREA_H = H - TOP_PAD;
+  const groupW = 54;
+  const leftPad = 56;
+  const svgW = Math.max(420, leftPad + rows.length * groupW + 16);
+
+  return (
+    <div>
+      <div className="overflow-x-auto relative">
+        <svg viewBox={`0 0 ${svgW} ${H + 28}`} className="w-full min-w-[400px] h-56 block">
+          {/* Y-axis gridlines & labels */}
+          {yTicks.map((tick, idx) => {
+            const y = TOP_PAD + BAR_AREA_H - (tick / maxVal) * BAR_AREA_H;
+            return (
+              <g key={idx}>
+                <line x1={leftPad} y1={y} x2={svgW - 10} y2={y} stroke="#f1f5f9" strokeWidth="1" />
+                <text x={leftPad - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill="#94a3b8">
+                  {tick === 0 ? '0' : formatCompactINR(tick).replace('₹', '')}
+                </text>
+              </g>
+            );
+          })}
+
+          {rows.map((r, i) => {
+            const gx = leftPad + i * groupW + 10;
+            const billedH = ((r.billed || 0) / maxVal) * BAR_AREA_H;
+            const recvH = ((r.received || 0) / maxVal) * BAR_AREA_H;
+            const isHovered = hoverIdx === i;
+            return (
+              <g
+                key={r.key || i}
+                onMouseEnter={() => setHoverIdx(i)}
+                onMouseLeave={() => setHoverIdx(null)}
+                className="cursor-pointer"
+              >
+                {isHovered && (
+                  <rect x={gx - 4} y={TOP_PAD} width={38} height={BAR_AREA_H} fill="#f8fafc" rx="4" />
+                )}
+                <rect
+                  x={gx}
+                  y={TOP_PAD + BAR_AREA_H - billedH}
+                  width={13}
+                  height={Math.max(billedH > 0 ? 3 : 0, billedH)}
+                  rx="3"
+                  fill="#7c3aed"
+                  opacity={isHovered ? 1 : 0.9}
+                />
+                <rect
+                  x={gx + 16}
+                  y={TOP_PAD + BAR_AREA_H - recvH}
+                  width={13}
+                  height={Math.max(recvH > 0 ? 3 : 0, recvH)}
+                  rx="3"
+                  fill="#10b981"
+                  opacity={isHovered ? 1 : 0.9}
+                />
+                <text x={gx + 14} y={H + 16} textAnchor="middle" fontSize="9.5" fill="#64748b">
+                  {r.label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+
+        {hoverIdx !== null && rows[hoverIdx] && (
+          <div className="mt-1 px-3 py-1.5 rounded-lg bg-gray-900 text-white text-xs inline-flex items-center gap-4">
+            <span className="font-semibold">{rows[hoverIdx].label}</span>
+            <span>Billed: <strong className="text-purple-300">{formatFullINR(rows[hoverIdx].billed)}</strong></span>
+            <span>Received: <strong className="text-emerald-300">{formatFullINR(rows[hoverIdx].received)}</strong></span>
+            <span className="text-gray-300">({rows[hoverIdx].count} claims)</span>
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center gap-5 mt-3 text-xs text-gray-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-violet-600" /> Billed
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Received
+        </span>
+      </div>
+    </div>
+  );
+};
