@@ -803,7 +803,7 @@ const Dashboard = () => {
             <p className="text-2xl font-bold text-gray-900 tabular-nums mt-2">{kpis.totalClaims || 0}</p>
             <div className="flex items-end justify-between gap-2 mt-1.5">
               <span className="text-xs text-gray-400">{kpis.billedClaims || 0} billed</span>
-              <Sparkline values={monthlyTrend.map((m) => m.count)} stroke="#2563eb" fill="#dbeafe" />
+              <Sparkline values={monthlyTrend.slice(-12).map((m) => m.count)} stroke="#2563eb" fill="#dbeafe" />
             </div>
           </button>
 
@@ -821,7 +821,7 @@ const Dashboard = () => {
             <p className="text-2xl font-bold text-gray-900 tabular-nums mt-2">{formatCompactINR(kpis.hospitalBill)}</p>
             <div className="flex items-end justify-between gap-2 mt-1.5">
               <span className="text-xs text-gray-400 truncate">MOU disc {formatCompactINR(kpis.mouDiscount)}</span>
-              <Sparkline values={monthlyTrend.map((m) => m.billed)} stroke="#4f46e5" fill="#e0e7ff" />
+              <Sparkline values={monthlyTrend.slice(-12).map((m) => m.billed)} stroke="#4f46e5" fill="#e0e7ff" />
             </div>
           </button>
 
@@ -856,7 +856,7 @@ const Dashboard = () => {
               <span className="text-xs text-gray-400 truncate">
                 Bank {formatCompactINR(kpis.receivedBank)} | TDS {formatCompactINR(kpis.receivedTds)}
               </span>
-              <Sparkline values={monthlyTrend.map((m) => m.received)} stroke="#16a34a" fill="#dcfce7" />
+              <Sparkline values={monthlyTrend.slice(-12).map((m) => m.received)} stroke="#16a34a" fill="#dcfce7" />
             </div>
           </button>
 

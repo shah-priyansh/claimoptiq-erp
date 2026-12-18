@@ -27,7 +27,7 @@ const CASHLESS_STAGES = [
   {
     key: 'final_awaited',
     label: 'FINAL APPROVAL AWAITED',
-    statuses: ['discharged_submitted', 'discharged_claim_under_process', 'claim_online_submitted', 'file_pending', 'file_received', 'file_submitted'],
+    statuses: ['discharged_submitted', 'discharged_claim_under_process', 'claim_online_submitted', 'claim_online_submission_pending', 'file_pending', 'file_received', 'file_submitted'],
   },
   {
     key: 'final_approval',
@@ -45,7 +45,7 @@ const REIMBURSEMENT_STAGES = [
   {
     key: 'docs_pending',
     label: 'DOCUMENTS PENDING',
-    statuses: ['admitted', 'file_pending'],
+    statuses: ['admitted', 'file_pending', 'claim_online_submission_pending'],
   },
   {
     key: 'file_submitted',

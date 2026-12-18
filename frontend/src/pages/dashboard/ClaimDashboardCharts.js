@@ -197,39 +197,67 @@ export const ClaimStatusDonut = ({ items = [], total = 0, onSelectStatus }) => {
 // Grouped vertical bar chart comparing Billed (primary-600) vs Received (green-600) by month.
 export const MonthlyTrendChart = ({ rows = [] }) => {
   const [hoverIdx, setHoverIdx] = useState(null);
+  const [showAll, setShowAll] = useState(false);
 
   if (!rows.length) {
     return <p className="text-xs text-gray-400 py-14 text-center">No monthly trend data in this view.</p>;
   }
 
-  const maxVal = Math.max(1, ...rows.flatMap((r) => [r.billed || 0, r.received || 0]));
+  const visibleRows = (!showAll && rows.length > 12) ? rows.slice(-12) : rows;
+  const maxVal = Math.max(1, ...visibleRows.flatMap((r) => [r.billed || 0, r.received || 0]));
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => maxVal * f);
 
-  const H = 190;
+  const H = 195;
   const TOP_PAD = 14;
   const BAR_AREA_H = H - TOP_PAD;
-  const groupW = 54;
-  const leftPad = 56;
-  const svgW = Math.max(420, leftPad + rows.length * groupW + 16);
+  const leftPad = 52;
+  const groupW = visibleRows.length <= 12 ? 52 : 48;
+  const barW = visibleRows.length <= 12 ? 15 : 13;
+  const svgW = Math.max(540, leftPad + visibleRows.length * groupW + 16);
+  const svgH = H + 30;
 
   return (
     <div>
-      <div className="overflow-x-auto relative">
-        <svg viewBox={`0 0 ${svgW} ${H + 28}`} className="w-full min-w-[400px] h-56 block">
+      {rows.length > 12 && (
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <span className="text-[11px] text-gray-400">
+            Showing {showAll ? `all ${rows.length} months (scroll horizontally)` : `last 12 of ${rows.length} months`}
+          </span>
+          <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => { setShowAll(false); setHoverIdx(null); }}
+              className={`px-2.5 py-1 transition-colors ${!showAll ? 'bg-primary-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+            >
+              Last 12M
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowAll(true); setHoverIdx(null); }}
+              className={`px-2.5 py-1 border-l border-gray-200 transition-colors ${showAll ? 'bg-primary-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+            >
+              All ({rows.length})
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="overflow-x-auto pb-1">
+        <svg width={svgW} height={svgH} className="block">
           {yTicks.map((tick, idx) => {
             const y = TOP_PAD + BAR_AREA_H - (tick / maxVal) * BAR_AREA_H;
             return (
               <g key={idx}>
-                <line x1={leftPad} y1={y} x2={svgW - 10} y2={y} stroke="#f3f4f6" strokeWidth="1" />
-                <text x={leftPad - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill="#9ca3af">
+                <line x1={leftPad} y1={y} x2={svgW - 10} y2={y} stroke="#f1f5f9" strokeWidth="1" />
+                <text x={leftPad - 8} y={y + 3.5} textAnchor="end" fontSize="10.5" fill="#9ca3af">
                   {tick === 0 ? '0' : formatCompactINR(tick).replace('₹', '')}
                 </text>
               </g>
             );
           })}
 
-          {rows.map((r, i) => {
-            const gx = leftPad + i * groupW + 10;
+          {visibleRows.map((r, i) => {
+            const gx = leftPad + i * groupW + 8;
             const billedH = ((r.billed || 0) / maxVal) * BAR_AREA_H;
             const recvH = ((r.received || 0) / maxVal) * BAR_AREA_H;
             const isHovered = hoverIdx === i;
@@ -241,51 +269,52 @@ export const MonthlyTrendChart = ({ rows = [] }) => {
                 className="cursor-pointer"
               >
                 {isHovered && (
-                  <rect x={gx - 4} y={TOP_PAD} width={38} height={BAR_AREA_H} fill="#f8fafc" rx="4" />
+                  <rect x={gx - 4} y={TOP_PAD} width={barW * 2 + 12} height={BAR_AREA_H} fill="#f8fafc" rx="4" />
                 )}
                 <rect
                   x={gx}
                   y={TOP_PAD + BAR_AREA_H - billedH}
-                  width={13}
+                  width={barW}
                   height={Math.max(billedH > 0 ? 3 : 0, billedH)}
                   rx="3"
                   fill="#2563eb"
                   opacity={isHovered ? 1 : 0.88}
                 />
                 <rect
-                  x={gx + 16}
+                  x={gx + barW + 4}
                   y={TOP_PAD + BAR_AREA_H - recvH}
-                  width={13}
+                  width={barW}
                   height={Math.max(recvH > 0 ? 3 : 0, recvH)}
                   rx="3"
                   fill="#16a34a"
                   opacity={isHovered ? 1 : 0.88}
                 />
-                <text x={gx + 14} y={H + 16} textAnchor="middle" fontSize="9.5" fill="#6b7280">
+                <text x={gx + barW + 2} y={H + 18} textAnchor="middle" fontSize="10.5" fill="#6b7280">
                   {r.label}
                 </text>
               </g>
             );
           })}
         </svg>
-
-        {hoverIdx !== null && rows[hoverIdx] && (
-          <div className="mt-1 px-3 py-1.5 rounded-lg bg-gray-900 text-white text-xs inline-flex items-center gap-4">
-            <span className="font-semibold">{rows[hoverIdx].label}</span>
-            <span>Billed: <strong className="text-blue-300">{formatFullINR(rows[hoverIdx].billed)}</strong></span>
-            <span>Received: <strong className="text-green-300">{formatFullINR(rows[hoverIdx].received)}</strong></span>
-            <span className="text-gray-300">({rows[hoverIdx].count} claims)</span>
-          </div>
-        )}
       </div>
 
-      <div className="flex items-center gap-5 mt-3 text-xs text-gray-600">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-primary-500" /> Billed
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-green-600" /> Received
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3 mt-3 text-xs text-gray-600">
+        <div className="flex items-center gap-5">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-primary-500" /> Billed
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-green-600" /> Received
+          </span>
+        </div>
+        {hoverIdx !== null && visibleRows[hoverIdx] && (
+          <div className="px-3 py-1 rounded-lg bg-gray-900 text-white text-xs inline-flex flex-wrap items-center gap-3">
+            <span className="font-semibold">{visibleRows[hoverIdx].label}</span>
+            <span>Billed: <strong className="text-blue-300">{formatFullINR(visibleRows[hoverIdx].billed)}</strong></span>
+            <span>Received: <strong className="text-green-300">{formatFullINR(visibleRows[hoverIdx].received)}</strong></span>
+            <span className="text-gray-300">({visibleRows[hoverIdx].count} claims)</span>
+          </div>
+        )}
       </div>
     </div>
   );
